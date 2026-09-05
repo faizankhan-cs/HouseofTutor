@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import "../App.css";
 
-const innerScreens = ["adminallclasses", "adminblocklist", "adminfeedback"];
+const innerScreens = ["adminallclasses", "adminblocklist", "adminblockedstudents", "adminfeedback", "admintutorcourses", "admintutordetail"];
 
 function AdminLayout({ children, currentScreen, onNavigate }) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -28,7 +28,9 @@ function AdminLayout({ children, currentScreen, onNavigate }) {
         <div className="admin-sidebar">
           <div className="admin-sidebar-close" onClick={() => setMenuOpen(false)}>✕</div>
           <div className="admin-sidebar-item" onClick={() => { onNavigate("adminallclasses"); setMenuOpen(false); }}>ALL CLASSES</div>
-          <div className="admin-sidebar-item" onClick={() => { onNavigate("adminblocklist"); setMenuOpen(false); }}>BLOCK LIST</div>
+          <div className="admin-sidebar-item" onClick={() => { onNavigate("adminblocklist"); setMenuOpen(false); }}>BLOCKED TUTORS</div>
+          <div className="admin-sidebar-item" onClick={() => { onNavigate("adminblockedstudents"); setMenuOpen(false); }}>BLOCKED STUDENTS</div>
+          <div className="admin-sidebar-item" onClick={() => { onNavigate("admintutorcourses"); setMenuOpen(false); }}>TUTOR RATES</div>
          <div className="admin-sidebar-item" onClick={() => { onNavigate("adminfeedback"); setMenuOpen(false); }}>FEEDBACK</div>
           <div className="admin-sidebar-item" onClick={() => { onNavigate("logout"); setMenuOpen(false); }}>LOGOUT</div>
           <div className="admin-sidebar-bottom"></div>

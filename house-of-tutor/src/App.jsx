@@ -14,7 +14,10 @@ import AdminStudent from "./screens/AdminScreens/AdminStudent";
 import AdminSubject from "./screens/AdminScreens/AdminSubject";
 import AdminAllClasses from "./screens/AdminScreens/AdminAllClasses";
 import AdminBlockList from "./screens/AdminScreens/AdminBlockList";
+import AdminBlockedStudents from "./screens/AdminScreens/AdminBlockedStudents";
 import AdminFeedback from "./screens/AdminScreens/AdminFeedback";
+import AdminTutorDetail from "./screens/AdminScreens/AdminTutorDetail";
+import AdminTutorCourses from "./screens/AdminScreens/AdminTutorCourses";
 import TeacherDashboard from "./screens/TeacherScreens/TeacherDashboard";
 import TeacherRequest from "./screens/TeacherScreens/TeacherRequest";
 import TeacherTodayClass from "./screens/TeacherScreens/TeacherTodayClass";
@@ -85,7 +88,9 @@ function App() {
       "admin-subject": "/admin-subject",
       "admin-allclasses": "/admin-allclasses",
       "admin-blocklist": "/admin-blocklist",
+      "adminblockedstudents": "/admin-blocked-students",
       "admin-feedback": "/admin-feedback",
+      "admintutorcourses": "/admin-tutor-courses",
     };
 
     if (routesMap[screen]) {
@@ -118,7 +123,10 @@ function App() {
       <Route path="/admin-subject" element={<AdminSubject onNavigate={handleNavigate} />} />
       <Route path="/admin-allclasses" element={<AdminAllClasses onNavigate={handleNavigate} />} />
       <Route path="/admin-blocklist" element={<AdminBlockList onNavigate={handleNavigate} />} />
+      <Route path="/admin-blocked-students" element={<AdminBlockedStudents onNavigate={handleNavigate} />} />
       <Route path="/admin-feedback" element={<AdminFeedback onNavigate={handleNavigate} />} />
+      <Route path="/admin-tutor-detail/:tutorId" element={<AdminTutorDetail onNavigate={handleNavigate} />} />
+      <Route path="/admin-tutor-courses" element={<AdminTutorCourses onNavigate={handleNavigate} />} />
 
       {/* TEACHER ROUTES */}
       <Route path="/tutor-dashboard" element={<TeacherDashboard onNavigate={handleNavigate} />} />
