@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import axios from "axios";
 import "../../App.css";
 import TeacherLayout from "../../components/TeacherLayout";
+import { API_TUTOR } from "../../assets/config";
 
 function TeacherRequest({ onNavigate }) {
   const [requests, setRequests] = useState([]);
@@ -12,7 +13,7 @@ function TeacherRequest({ onNavigate }) {
     const fetchRequests = async () => {
       try {
         const token = localStorage.getItem("token");
-        const response = await axios.get("http://localhost:5017/api/Tutor/my-requests", {
+        const response = await axios.get(`${API_TUTOR}/my-requests`, {
           headers: { Authorization: `Bearer ${token}` }
         });
         // Backend wraps the array as { success, message, data }, so we need .data.data
@@ -32,8 +33,8 @@ function TeacherRequest({ onNavigate }) {
     try {
       const token = localStorage.getItem("token");
       const endpoint = actionType === "accept"
-        ? `http://localhost:5017/api/Tutor/accept-request/${id}`
-        : `http://localhost:5017/api/Tutor/reject-request/${id}`;
+        ? `${API_TUTOR}/accept-request/${id}`
+        : `${API_TUTOR}/reject-request/${id}`;
 
       await axios.put(endpoint, {}, {
         headers: { Authorization: `Bearer ${token}` }

@@ -36,13 +36,15 @@ function Login() {
 
         alert(`Welcome ${response.data.fullName || "User"}!`);
 
-        const role = response.data.role; 
+        const role = response.data.role;
         if (role === "Tutor") {
           navigate("/tutor-dashboard");
         } else if (role === "Student") {
           navigate("/student-dashboard");
         } else if (role === "Admin") {
           navigate("/admin-dashboard");
+        } else if (role === "Parent") {
+          navigate("/parent-dashboard");
         }
       }
     } catch (err) {

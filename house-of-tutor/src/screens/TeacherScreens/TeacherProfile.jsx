@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import axios from "axios";
 import "../../App.css";
 import TeacherLayout from "../../components/TeacherLayout";
+import { API_TUTOR } from "../../assets/config";
 
 function TeacherProfile({ onNavigate }) {
   const [profile, setProfile] = useState({
@@ -21,8 +22,7 @@ function TeacherProfile({ onNavigate }) {
           return;
         }
 
-        // Backend port 5017 updated
-        const response = await axios.get("http://localhost:5017/api/Tutor/profile", {
+        const response = await axios.get(`${API_TUTOR}/my-profile`, {
           headers: { Authorization: `Bearer ${token}` }
         });
 

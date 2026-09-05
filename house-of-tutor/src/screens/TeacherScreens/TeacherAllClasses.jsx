@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import axios from "axios";
 import "../../App.css";
 import TeacherLayout from "../../components/TeacherLayout";
+import { API_TUTOR } from "../../assets/config";
 
 function TeacherAllClasses({ onNavigate }) {
   const [classes, setClasses] = useState([]);
@@ -11,10 +12,10 @@ function TeacherAllClasses({ onNavigate }) {
     const fetchAcceptedClasses = async () => {
       try {
         const token = localStorage.getItem("token");
-        const response = await axios.get("http://localhost:5017/api/Tutor/my-accepted-classes", {
+        const response = await axios.get(`${API_TUTOR}/all-classes`, {
           headers: { Authorization: `Bearer ${token}` }
         });
-        setClasses(response.data);
+        setClasses(response.data?.data || []);
         setLoading(false);
       } catch (error) {
         console.error("Error fetching classes:", error);
@@ -38,7 +39,7 @@ function TeacherAllClasses({ onNavigate }) {
           classes.map((cls, index) => (
             <div className="ttc-card" key={cls.request_id || index}>
               <p className="ttc-time">
-                {cls.date ? new Date(cls.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : "N/A"} | {cls.time || "No Time Set"}
+                {cls.class_date ? new Date(cls.class_date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : "N/A"} | {cls.time || "No Time Set"}
               </p>
               <p className="ttc-detail">Student: {cls.student_name}</p>
               <p className="ttc-detail">Subject: {cls.course_name}</p>

@@ -30,7 +30,7 @@ function AdminLayout({ children, currentScreen, onNavigate }) {
           <div className="admin-sidebar-item" onClick={() => { onNavigate("adminallclasses"); setMenuOpen(false); }}>ALL CLASSES</div>
           <div className="admin-sidebar-item" onClick={() => { onNavigate("adminblocklist"); setMenuOpen(false); }}>BLOCK LIST</div>
          <div className="admin-sidebar-item" onClick={() => { onNavigate("adminfeedback"); setMenuOpen(false); }}>FEEDBACK</div>
-          <div className="admin-sidebar-item" onClick={() => { onNavigate("login"); setMenuOpen(false); }}>LOGOUT</div>
+          <div className="admin-sidebar-item" onClick={() => { onNavigate("logout"); setMenuOpen(false); }}>LOGOUT</div>
           <div className="admin-sidebar-bottom"></div>
         </div>
       )}
