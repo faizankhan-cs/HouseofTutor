@@ -6,9 +6,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Security.Principal;
 using System.Text;
+using static System.Runtime.InteropServices.JavaScript.JSType;
 
-namespace HouseofTutor.Controllers
+namespace HouseofTutorAPI.Controllers
 {
     [Route("api/[controller]")]
     [ApiController]
@@ -25,124 +27,306 @@ namespace HouseofTutor.Controllers
             _geoService = geoService;
         }
 
-        // ================= REGISTER =================
-        [HttpPost("register")]
+        [HttpPost("register")]//parent password is last 5 digit
         public async Task<IActionResult> Register([FromBody] RegisterDTO dto)
         {
-            if (dto == null)
-                return BadRequest(new { message = "Invalid data" });
+            using var transaction = await db.Database.BeginTransactionAsync();
 
-            dto.email = dto.email?.Trim().ToLower();
-
-            if (await db.Users.AnyAsync(u => u.Email == dto.email))
+            try
             {
-                return BadRequest(new { message = "Email already exists" });
-            }
-
-            if (dto.role != "Student" && dto.role != "Tutor")
-            {
-                return BadRequest(new { message = "Invalid role" });
-            }
-
-            var user = new User
-            {
-                FullName = dto.fullName,
-                Email = dto.email,
-                Phone = dto.phone,
-                Cnic = dto.cnic,
-                Password = dto.password,
-                Role = dto.role
-            };
-
-            db.Users.Add(user);
-            await db.SaveChangesAsync();
-
-            // ================= ROLE TABLE INSERT =================
-            if (dto.role == "Student")
-            {
-                var student = new Student
+                // -----------------------------------------
+                // 1. Validate Request
+                // -----------------------------------------
+                if (dto == null)
                 {
-                    UserId = user.UserId,
-                    Location = null
+                    return BadRequest(new
+                    {
+                        message = "Invalid data."
+                    });
+                }
+
+                // -----------------------------------------
+                // 2. Normalize Email
+                // -----------------------------------------
+                dto.email = dto.email?.Trim().ToLower();
+
+                // -----------------------------------------
+                // 3. Normalize Father CNIC
+                // -----------------------------------------
+                string fatherCnic = dto.FatherCNIC?
+                    .Replace("-", "")
+                    .Trim();
+
+                // -----------------------------------------
+                // 4. Validate Father CNIC
+                // -----------------------------------------
+                if (dto.role == "Student")
+                {
+                    if (string.IsNullOrWhiteSpace(fatherCnic))
+                    {
+                        return BadRequest(new
+                        {
+                            message = "Father CNIC is required."
+                        });
+                    }
+
+                    if (fatherCnic.Length < 5)
+                    {
+                        return BadRequest(new
+                        {
+                            message = "Father CNIC must contain at least 5 digits."
+                        });
+                    }
+                }
+
+                // -----------------------------------------
+                // 5. Check Email Already Exists
+                // -----------------------------------------
+                if (await db.Users.AnyAsync(u => u.Email == dto.email))
+                {
+                    return BadRequest(new
+                    {
+                        message = "Email already exists."
+                    });
+                }
+
+                // -----------------------------------------
+                // 6. Only Student and Tutor Can Register
+                // -----------------------------------------
+                if (dto.role != "Student" &&
+                    dto.role != "Tutor")
+                {
+                    return BadRequest(new
+                    {
+                        message = "Invalid role."
+                    });
+                }
+
+                // -----------------------------------------
+                // 7. Create Student/Tutor User
+                // -----------------------------------------
+                var user = new User
+                {
+                    FullName = dto.fullName,
+                    Email = dto.email,
+                    Phone = dto.phone,
+                    Cnic = dto.cnic,
+                    Password = dto.password,
+                    Role = dto.role == "Student"
+                        ? "Student"
+                        : "Tutor"
                 };
 
-                db.Students.Add(student);
-            }
-            else if (dto.role == "Tutor")
-            {
-                var tutor = new Tutor
+                db.Users.Add(user);
+
+                await db.SaveChangesAsync();
+
+                // =========================================
+                // STUDENT
+                // =========================================
+                if (dto.role == "Student")
                 {
-                    UserId = user.UserId,
-                    Qualification = dto.qualification,
-                    Experience = dto.experience ?? 0,
-                    Radius = dto.radius ?? 0,
-                    Location = null,
-                    Status = "Active"
-                };
+                    // -----------------------------------------
+                    // Create Student
+                    // -----------------------------------------
+                    db.Students.Add(new Student
+                    {
+                        UserId = user.UserId,
+                        FatherCnic = fatherCnic,
+                        Location = null
+                    });
 
-                db.Tutors.Add(tutor);
+                    // -----------------------------------------
+                    // Check Parent Account
+                    // -----------------------------------------
+                    bool parentExists = await db.Users.AnyAsync(x =>
+                        x.Role == "Parent" &&
+                        x.Cnic == fatherCnic);
+
+                    // -----------------------------------------
+                    // Create Parent Account
+                    // -----------------------------------------
+                    if (!parentExists)
+                    {
+                        // Parent password = LAST 5 digits
+                        // of Father CNIC
+                        string parentPassword =
+                            fatherCnic.Substring(
+                                fatherCnic.Length - 5,
+                                5
+                            );
+
+                        var parentUser = new User
+                        {
+                            FullName = "Parent",
+
+                            // Father CNIC is being used
+                            // as Parent login email
+                            Email = fatherCnic,
+
+                            Phone = null,
+
+                            Cnic = fatherCnic,
+
+                            // LAST 5 digits of CNIC
+                            Password = parentPassword,
+
+                            Role = "Parent"
+                        };
+
+                        db.Users.Add(parentUser);
+                    }
+                }
+
+                // =========================================
+                // TUTOR
+                // =========================================
+                else
+                {
+                    db.Tutors.Add(new Tutor
+                    {
+                        UserId = user.UserId,
+                        Qualification = dto.qualification,
+                        Experience = dto.experience ?? 0,
+                        Radius = dto.radius ?? 0,
+                        Location = null,
+                        Status = "Pending"
+                    });
+                }
+
+                // -----------------------------------------
+                // 8. Save Everything
+                // -----------------------------------------
+                await db.SaveChangesAsync();
+
+                // -----------------------------------------
+                // 9. Commit Transaction
+                // -----------------------------------------
+                await transaction.CommitAsync();
+
+                // -----------------------------------------
+                // 10. Success Response
+                // -----------------------------------------
+                return Ok(new
+                {
+                    message = "User registered successfully.",
+                    userId = user.UserId
+                });
             }
-
-            await db.SaveChangesAsync();
-
-            return Ok(new
+            catch (Exception ex)
             {
-                message = "User registered successfully",
-                userId = user.UserId
-            });
+                // -----------------------------------------
+                // Rollback
+                // -----------------------------------------
+                await transaction.RollbackAsync();
+
+                return BadRequest(new
+                {
+                    message = ex.Message,
+                    inner = ex.InnerException?.Message
+                });
+            }
         }
 
-        // ================= LOGIN =================
         [HttpPost("login")]
         public async Task<IActionResult> Login([FromBody] LoginDTO dto)
         {
-            if (dto == null || string.IsNullOrWhiteSpace(dto.Email) || string.IsNullOrWhiteSpace(dto.Password))
-                return BadRequest(new { message = "Email and password required" });
+            if (dto == null ||
+                string.IsNullOrWhiteSpace(dto.Email) ||
+                string.IsNullOrWhiteSpace(dto.Password))
+            {
+                return BadRequest(new { message = "Email/CNIC and password required" });
+            }
 
-            var email = dto.Email.Trim().ToLower();
-            var password = dto.Password.Trim();
+            string login = dto.Email.Trim();
+            string password = dto.Password.Trim();
 
-            var user = await db.Users
-                .FirstOrDefaultAsync(u => u.Email.ToLower() == email);
+            string normalizedEmail = login.ToLower();
+            string normalizedCnic = login.Replace("-", "").Trim();
+
+            var user = await db.Users.FirstOrDefaultAsync(u =>
+                u.Email.ToLower() == normalizedEmail ||
+                u.Cnic.Replace("-", "") == normalizedCnic);
 
             if (user == null)
-                return Unauthorized(new { message = "Invalid email" });
-            if (user.Password.Trim() != password)
-                return Unauthorized(new { message = "Invalid password" });
+            {
+                return Unauthorized(new
+                {
+                    message = "Invalid email/CNIC"
+                });
+            }
+
+            if ((user.Password ?? "").Trim() != password)
+            {
+                return Unauthorized(new
+                {
+                    message = "Invalid password"
+                });
+            }
+
+            object? roleData = null;
+            double? latitude = null;
+            double? longitude = null;
+
+            if (user.Role == "Tutor")
+            {
+                var tutor = await db.Tutors
+                    .FirstOrDefaultAsync(x => x.UserId == user.UserId);
+
+                if (tutor != null)
+                {
+                    roleData = new
+                    {
+                        qualification = tutor.Qualification,
+                        experience = tutor.Experience,
+                        location = tutor.Location,
+                        radius = tutor.Radius,
+                        status = "Pending" //tutor.Status
+                    };
+
+                    latitude = tutor.Latitude;
+                    longitude = tutor.Longitude;
+                }
+            }
+            else if (user.Role == "Student")
+            {
+                var student = await db.Students
+                    .FirstOrDefaultAsync(x => x.UserId == user.UserId);
+
+                if (student != null)
+                {
+                    roleData = new
+                    {
+                        location = student.Location
+                    };
+
+                    latitude = student.Latitude;
+                    longitude = student.Longitude;
+                }
+            }
+            else if (user.Role == "Parent")
+            {
+                roleData = new
+                {
+                    access = "Parent Access"
+                };
+            }
+            else if (user.Role == "Admin")
+            {
+                roleData = new
+                {
+                    access = "Full Admin Access"
+                };
+            }
 
             var token = GenerateJwtToken(
                 user.UserId.ToString(),
                 user.Role,
                 user.FullName,
-                user.Email
+                user.Email,
+                latitude,
+                longitude
             );
-
-            object? roleData = null;
-
-            if (user.Role == "Tutor")
-            {
-                roleData = await db.Tutors
-                    .Where(x => x.UserId == user.UserId)
-                    .Select(x => new
-                    {
-                        qualification = x.Qualification,
-                        experience = x.Experience,
-                        location = x.Location,
-                        radius = x.Radius,
-                        status = x.Status
-                    })
-                    .FirstOrDefaultAsync();
-            }
-            else if (user.Role == "Student")
-            {
-                roleData = await db.Students
-                    .Where(x => x.UserId == user.UserId)
-                    .Select(x => new
-                    {
-                        location = x.Location
-                    })
-                    .FirstOrDefaultAsync();
-            }
 
             return Ok(new
             {
@@ -153,44 +337,38 @@ namespace HouseofTutor.Controllers
                 email = user.Email,
                 phone = user.Phone,
                 roleData,
+                latitude,
+                longitude,
                 message = "Login successful"
             });
         }
 
 
-
-        // ================= UPDATE LOCATION =================
         [HttpPost("update-location")]
         public async Task<IActionResult> UpdateLocation([FromBody] UpdateLocationDTO dto)
         {
             try
             {
-                // ✅ Validate input
                 if (dto == null)
                     return BadRequest(new { message = "Invalid data" });
 
                 if (dto.Latitude == 0 || dto.Longitude == 0)
                     return BadRequest(new { message = "Invalid coordinates" });
 
-                // ✅ Check user
                 var user = await db.Users.FindAsync(dto.UserId);
                 if (user == null)
                     return NotFound(new { message = "User not found" });
 
-                // ✅ Get address from OSM (Nominatim)
                 var address = await _geoService.GetAddressAsync(dto.Latitude, dto.Longitude);
 
-                // 🔥 Debug log (VERY IMPORTANT)
                 Console.WriteLine($"Lat: {dto.Latitude}, Lng: {dto.Longitude}");
                 Console.WriteLine($"Address from OSM: {address}");
 
-                // ✅ Fallback if OSM fails
                 if (string.IsNullOrWhiteSpace(address))
                 {
                     address = "Unknown location";
                 }
 
-                // ✅ Normalize role
                 var role = user.Role?.Trim().ToLower();
 
                 if (role == "student")
@@ -234,7 +412,7 @@ namespace HouseofTutor.Controllers
             }
             catch (Exception ex)
             {
-                Console.WriteLine("❌ ERROR: " + ex.Message);
+                Console.WriteLine(" ERROR: " + ex.Message);
 
                 return StatusCode(500, new
                 {
@@ -244,8 +422,7 @@ namespace HouseofTutor.Controllers
             }
         }
 
-        // ================= JWT =================
-        private string GenerateJwtToken(string userId, string role, string fullName, string email)
+        private string GenerateJwtToken(string userId, string role, string fullName, string email, double? latitude, double? longitude)
         {
             var keyString = _configuration["Jwt:Key"];
 
@@ -256,20 +433,22 @@ namespace HouseofTutor.Controllers
                 throw new Exception("JWT Key too short (must be 32+ chars)");
 
             var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(keyString));
-
             var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
 
-            var claims = new[]
+            var claims = new List<Claim>
             {
-        // 🔥 IMPORTANT FIX
-        new Claim(ClaimTypes.NameIdentifier, userId),  // ✅ THIS FIXES YOUR ISSUE
+                new Claim(ClaimTypes.NameIdentifier, userId),
+                new Claim(ClaimTypes.Role, role),
+                new Claim(ClaimTypes.Name, fullName),
+                new Claim(ClaimTypes.Email, email),
 
-        new Claim(ClaimTypes.Role, role),
-        new Claim(ClaimTypes.Name, fullName),
-        new Claim(ClaimTypes.Email, email),
+                new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
+            };
+            if (latitude.HasValue)
+                claims.Add(new Claim("latitude", latitude.Value.ToString()));
 
-        new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
-    };
+            if (longitude.HasValue)
+                claims.Add(new Claim("longitude", longitude.Value.ToString()));
 
             var token = new JwtSecurityToken(
                 issuer: _configuration["Jwt:Issuer"],
@@ -281,46 +460,7 @@ namespace HouseofTutor.Controllers
 
             return new JwtSecurityTokenHandler().WriteToken(token);
         }
-
-        //private string GenerateJwtToken(string userId, string role, string fullName, string email)
-        //{
-        //    var jwtSettings = _configuration.GetSection("Jwt");
-
-        //    var keyString = jwtSettings["Key"];
-        //    if (string.IsNullOrEmpty(keyString))
-        //        throw new Exception("JWT Key missing in appsettings.json");
-
-        //    var key = new SymmetricSecurityKey(
-        //        Encoding.UTF8.GetBytes(keyString)
-        //    );
-
-        //    var creds = new SigningCredentials(
-        //        key,
-        //        SecurityAlgorithms.HmacSha256
-        //    );
-
-        //    var claims = new[]
-        //    {
-        //        new Claim(JwtRegisteredClaimNames.Sub, userId),
-        //        new Claim(ClaimTypes.Role, role),
-        //        new Claim(ClaimTypes.Name, fullName),
-        //        new Claim(JwtRegisteredClaimNames.Email, email),
-        //        new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
-        //    };
-
-        //    var token = new JwtSecurityToken(
-        //        issuer: jwtSettings["Issuer"],
-        //        audience: jwtSettings["Audience"],
-        //        claims: claims,
-        //        expires: DateTime.UtcNow.AddDays(7),
-        //        signingCredentials: creds
-        //    );
-
-        //    return new JwtSecurityTokenHandler().WriteToken(token);
-        //}
     }
-
-    // ================= DTOs =================
     public class LoginDTO
     {
         public string? Email { get; set; }
@@ -335,14 +475,11 @@ namespace HouseofTutor.Controllers
         public string cnic { get; set; }
         public string password { get; set; }
         public string role { get; set; }
-
-        // Tutor fields
         public string? qualification { get; set; }
         public int? experience { get; set; }
         public int? radius { get; set; }
-
-        // Location
         public string? location { get; set; }
+        public string? FatherCNIC { get; set; }
     }
 
     public class UpdateLocationDTO

@@ -27,9 +27,11 @@ public partial class Request
 
     public int? ParentRequestId { get; set; }
 
-    public virtual Request? ParentRequest { get; set; }
+    public string? LearningMode { get; set; }
 
-    public virtual ICollection<Request> InverseParentRequest { get; set; } = new List<Request>();
+    public int? LearningDuration { get; set; }
+
+    public string? LearningDurationUnit { get; set; }
 
     public virtual Course? Course { get; set; }
 

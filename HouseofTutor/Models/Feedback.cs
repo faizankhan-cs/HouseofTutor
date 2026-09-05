@@ -19,7 +19,7 @@ public partial class Feedback
 
     public DateTime? FeedbackDate { get; set; }
 
-    public string FeedbackBy { get; set; }
+    public string? FeedbackBy { get; set; }
 
     public virtual Course? Course { get; set; }
 

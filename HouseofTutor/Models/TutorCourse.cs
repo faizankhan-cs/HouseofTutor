@@ -11,9 +11,9 @@ public partial class TutorCourse
 
     public string? Grade { get; set; }
 
-    public bool is_completed { get; set; } = false;
+    public bool IsCompleted { get; set; }
 
-    public DateTime? completed_date { get; set; }
+    public DateTime? CompletedDate { get; set; }
 
     public virtual Course Course { get; set; } = null!;
 
