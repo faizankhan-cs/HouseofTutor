@@ -42,6 +42,14 @@ import StudentCourses from "./screens/StudentScreens/StudentCourses";
 import MyTutor from "./screens/StudentScreens/MyTutor";
 import StudentHistory from "./screens/StudentScreens/StudentHistory";
 import StudentNotifications from "./screens/StudentScreens/StudentNotifications";
+import ParentDashboard from "./screens/ParentScreens/ParentDashboard";
+import ParentChildDetail from "./screens/ParentScreens/ParentChildDetail";
+import ParentChildCourses from "./screens/ParentScreens/ParentChildCourses";
+import ParentChildClasses from "./screens/ParentScreens/ParentChildClasses";
+import ParentChildProfile from "./screens/ParentScreens/ParentChildProfile";
+import ParentChildSchedule from "./screens/ParentScreens/ParentChildSchedule";
+import ParentChildTutors from "./screens/ParentScreens/ParentChildTutors";
+import ParentChildFee from "./screens/ParentScreens/ParentChildFee";
 
 function App() {
   const navigate = useNavigate();
@@ -64,6 +72,10 @@ function App() {
       "mytutor": "/student-my-tutor",
       "studenthistory": "/student-history",
       "studentnotifications": "/student-notifications",
+
+      // --- Parent Mappings ---
+      "parentdashboard": "/parent-dashboard",
+      "parentchildfee": "/parent-child-fee",
 
       // --- Teacher Mappings ---
       "tutor-dashboard": "/tutor-dashboard",
@@ -155,6 +167,16 @@ function App() {
       <Route path="/student-my-tutor" element={<MyTutor onNavigate={handleNavigate} />} />
       <Route path="/student-history" element={<StudentHistory onNavigate={handleNavigate} />} />
       <Route path="/student-notifications" element={<StudentNotifications onNavigate={handleNavigate} />} />
+
+      {/* PARENT ROUTES */}
+      <Route path="/parent-dashboard" element={<ParentDashboard onNavigate={handleNavigate} />} />
+      <Route path="/parent-child-detail/:studentId" element={<ParentChildDetail onNavigate={handleNavigate} />} />
+      <Route path="/parent-child-courses/:studentId" element={<ParentChildCourses onNavigate={handleNavigate} />} />
+      <Route path="/parent-child-classes/:studentId/:courseId" element={<ParentChildClasses onNavigate={handleNavigate} />} />
+      <Route path="/parent-child-profile/:studentId" element={<ParentChildProfile onNavigate={handleNavigate} />} />
+      <Route path="/parent-child-schedule/:studentId" element={<ParentChildSchedule onNavigate={handleNavigate} />} />
+      <Route path="/parent-child-tutors/:studentId" element={<ParentChildTutors onNavigate={handleNavigate} />} />
+      <Route path="/parent-child-fee" element={<ParentChildFee onNavigate={handleNavigate} />} />
 
       {/* FALLBACK */}
       <Route path="*" element={<Navigate to="/" />} />
