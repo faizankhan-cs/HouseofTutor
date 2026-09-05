@@ -12,18 +12,34 @@ const StudentCourses = ({ onNavigate }) => {
   const [selectedTime, setSelectedTime] = useState("");
   const [loading, setLoading] = useState(true);
 
-  // Mocking location for web
-  const [userLat, setUserLat] = useState(33.6844); 
+  const [userLat, setUserLat] = useState(33.6844);
   const [userLng, setUserLng] = useState(73.0479);
 
   useEffect(() => {
     const init = async () => {
+      await fetchProfileLocation();
       await fetchSchedule();
       await fetchSubjects();
       setLoading(false);
     };
     init();
   }, []);
+
+  const fetchProfileLocation = async () => {
+    try {
+      const token = localStorage.getItem("token");
+      const res = await fetch(`${API_STUDENT}/my-profile`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (res.ok) {
+        if (data.latitude != null) setUserLat(data.latitude);
+        if (data.longitude != null) setUserLng(data.longitude);
+      }
+    } catch (err) {
+      console.error("Profile Location Fetch Error:", err);
+    }
+  };
 
   const fetchSchedule = async () => {
     try {

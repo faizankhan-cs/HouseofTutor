@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import "../App.css";
 
 // Screens that should show a back button instead of a hamburger menu
-const studentInnerScreens = ["findtutor"]; 
+const studentInnerScreens = ["findtutor", "studentprofile", "mytutor", "studenthistory", "studentnotifications"];
 
 function StudentLayout({ children, currentScreen, onNavigate }) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -23,10 +23,14 @@ function StudentLayout({ children, currentScreen, onNavigate }) {
         </div>
       </div>
 
-      {/* Sidebar - Only Logout */}
+      {/* Sidebar */}
       {menuOpen && (
         <div className="admin-sidebar">
           <div className="admin-sidebar-close" onClick={() => setMenuOpen(false)}>✕</div>
+          <div className="admin-sidebar-item" onClick={() => { onNavigate("studentprofile"); setMenuOpen(false); }}>MY PROFILE</div>
+          <div className="admin-sidebar-item" onClick={() => { onNavigate("mytutor"); setMenuOpen(false); }}>MY TUTOR</div>
+          <div className="admin-sidebar-item" onClick={() => { onNavigate("studenthistory"); setMenuOpen(false); }}>HISTORY</div>
+          <div className="admin-sidebar-item" onClick={() => { onNavigate("studentnotifications"); setMenuOpen(false); }}>NOTIFICATIONS</div>
           <div className="admin-sidebar-item" onClick={() => { onNavigate("logout"); setMenuOpen(false); }}>LOGOUT</div>
           <div className="admin-sidebar-bottom"></div>
         </div>

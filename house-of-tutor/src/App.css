@@ -3107,6 +3107,24 @@ body {
   flex: 1;
 }
 
+.star-rating-row {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 0 4px;
+}
+
+.star-icon {
+  font-size: 2rem;
+  color: #d8d8d8;
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+
+.star-icon-filled {
+  color: #f59e0b;
+}
+
 /* ================================================
    TEACHER NOTIFICATIONS SCREEN
    ================================================ */

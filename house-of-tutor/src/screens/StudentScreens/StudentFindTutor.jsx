@@ -26,6 +26,8 @@ const getNextDateForDay = (dayAbbrev) => {
   return `${yyyy}-${mm}-${dd}`;
 };
 
+const DURATION_UNITS = ["Days", "Weeks", "Months"];
+
 const StudentFindTutor = ({ onNavigate }) => {
   const location = useLocation();
   const navigate = useNavigate();
@@ -34,6 +36,14 @@ const StudentFindTutor = ({ onNavigate }) => {
   const [tutorsData, setTutorsData] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
+
+  // Booking modal state
+  const [showModal, setShowModal] = useState(false);
+  const [selectedTutorId, setSelectedTutorId] = useState(null);
+  const [learningMode, setLearningMode] = useState("FullTime");
+  const [learningDuration, setLearningDuration] = useState("");
+  const [learningDurationUnit, setLearningDurationUnit] = useState("Weeks");
+  const [sending, setSending] = useState(false);
 
   const nextDate = getNextDateForDay(day);
 
@@ -80,8 +90,30 @@ const StudentFindTutor = ({ onNavigate }) => {
     }
   };
 
-  const sendRequest = async (tutorId) => {
+  const openBookingModal = (tutorId) => {
+    setSelectedTutorId(tutorId);
+    setLearningMode("FullTime");
+    setLearningDuration("");
+    setLearningDurationUnit("Weeks");
+    setShowModal(true);
+  };
+
+  const closeBookingModal = () => {
+    if (sending) return;
+    setShowModal(false);
+    setSelectedTutorId(null);
+  };
+
+  const sendRequest = async () => {
+    if (learningMode === "SpecificTime") {
+      if (!learningDuration || Number(learningDuration) <= 0) {
+        alert("Please enter a valid duration greater than zero.");
+        return;
+      }
+    }
+
     try {
+      setSending(true);
       const token = localStorage.getItem("token");
       if (!token) {
         alert("Session expired. Please login again.");
@@ -96,24 +128,39 @@ const StudentFindTutor = ({ onNavigate }) => {
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
-          tutor_id: tutorId,
+          tutor_id: selectedTutorId,
           course_id: course_id,
           day: day,
           time: time,
           class_date: nextDate, // was missing — backend requires this
+          learning_mode: learningMode,
+          learning_duration: learningMode === "SpecificTime" ? Number(learningDuration) : null,
+          learning_duration_unit: learningMode === "SpecificTime" ? learningDurationUnit : null,
         }),
       });
 
       const data = await response.json();
 
       if (response.ok) {
-        alert("Success: Request sent to tutor successfully!");
+        setShowModal(false);
+        setSelectedTutorId(null);
+        if (data?.tutor_unavailable === true) {
+          let warningMessage = data?.note || "This tutor is unavailable for the selected time.";
+          if (data?.next_available_day) {
+            warningMessage += `\n\nAvailable next: ${data.next_available_day}`;
+          }
+          alert(`${data?.message || "Class request created successfully."}\n\n${warningMessage}`);
+        } else {
+          alert(data?.message || "Request sent successfully.");
+        }
       } else {
         alert(data.message || "Request failed");
       }
     } catch (error) {
       console.error("Request Error:", error);
       alert("Error sending request.");
+    } finally {
+      setSending(false);
     }
   };
 
@@ -170,7 +217,7 @@ const StudentFindTutor = ({ onNavigate }) => {
                 </div>
                 <button
                   className="request-action-btn"
-                  onClick={() => sendRequest(tutor.tutor_id)}
+                  onClick={() => openBookingModal(tutor.tutor_id)}
                 >
                   Request
                 </button>
@@ -181,6 +228,67 @@ const StudentFindTutor = ({ onNavigate }) => {
           )}
         </div>
       </div>
+
+      {showModal && (
+        <div className="custom-modal-overlay" onClick={closeBookingModal}>
+          <div className="custom-modal" onClick={(e) => e.stopPropagation()}>
+            <h3 className="scl-modal-title">Class Request</h3>
+            <p className="scl-modal-subtitle">
+              {day}, {time} ({course_name})
+            </p>
+
+            <label className="td-modal-label">Learning Mode</label>
+            <div className="td-toggle-group">
+              <button
+                className={`td-toggle-btn ${learningMode === "FullTime" ? "td-toggle-active" : ""}`}
+                onClick={() => setLearningMode("FullTime")}
+              >
+                Full Time
+              </button>
+              <button
+                className={`td-toggle-btn ${learningMode === "SpecificTime" ? "td-toggle-active" : ""}`}
+                onClick={() => setLearningMode("SpecificTime")}
+              >
+                Specific Time
+              </button>
+            </div>
+
+            {learningMode === "SpecificTime" && (
+              <>
+                <label className="td-modal-label">Duration Value</label>
+                <input
+                  type="number"
+                  min="1"
+                  className="td-modal-input"
+                  placeholder="e.g. 4"
+                  value={learningDuration}
+                  onChange={(e) => setLearningDuration(e.target.value)}
+                />
+
+                <label className="td-modal-label">Duration Unit</label>
+                <select
+                  className="td-modal-input"
+                  value={learningDurationUnit}
+                  onChange={(e) => setLearningDurationUnit(e.target.value)}
+                >
+                  {DURATION_UNITS.map((unit) => (
+                    <option key={unit} value={unit}>{unit}</option>
+                  ))}
+                </select>
+              </>
+            )}
+
+            <div className="td-modal-actions">
+              <button className="td-save-btn" onClick={sendRequest} disabled={sending}>
+                {sending ? "Sending..." : "Submit Request"}
+              </button>
+              <button className="td-cancel-btn" onClick={closeBookingModal} disabled={sending}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </StudentLayout>
   );
 };

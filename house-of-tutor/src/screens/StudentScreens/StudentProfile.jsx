@@ -1,14 +1,40 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import "../../App.css";
 import StudentLayout from "../../components/StudentLayout";
-const profile = {
-  fullName: "Maryam Bibi",
-  email: "maryam123@gmail.com",
-  cnic: "31101-1527481-1",
-  contact: "+92 333 5123456",
-};
+import { API_STUDENT } from "../../assets/config";
 
 function StudentProfile({ onNavigate }) {
+  const [profile, setProfile] = useState({
+    fullName: "Loading...",
+    email: "",
+    cnic: "",
+    contact: "",
+  });
+
+  useEffect(() => {
+    const fetchProfile = async () => {
+      try {
+        const token = localStorage.getItem("token");
+        const response = await fetch(`${API_STUDENT}/my-profile`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const data = await response.json();
+        if (response.ok) {
+          setProfile({
+            fullName: data.full_name || "N/A",
+            email: data.email || "N/A",
+            cnic: data.cnic || "N/A",
+            contact: data.phone || "N/A",
+          });
+        }
+      } catch (error) {
+        console.error("Profile fetch error:", error);
+      }
+    };
+
+    fetchProfile();
+  }, []);
+
   return (
     <StudentLayout currentScreen="studentprofile" onNavigate={onNavigate}>
 

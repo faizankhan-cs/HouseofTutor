@@ -24,13 +24,14 @@ import TeacherFeedback from "./screens/TeacherScreens/TeacherFeedback";
 import TeacherProfile from "./screens/TeacherScreens/TeacherProfile";
 import TeacherNotifications from "./screens/TeacherScreens/TeacherNotifications";
 import StudentDashboard from "./screens/StudentScreens/StudentDashboard";
-import StudentBooking from "./screens/StudentScreens/StudentBooking";
 import StudentClasses from "./screens/StudentScreens/StudentClasses";
-import StudentFeedback from "./screens/StudentScreens/StudentFeedback";
 import StudentProfile from "./screens/StudentScreens/StudentProfile";
 import StudentAddSubject from "./screens/StudentScreens/StudentAddSubject";
 import StudentFindTutor from "./screens/StudentScreens/StudentFindTutor";
 import StudentCourses from "./screens/StudentScreens/StudentCourses";
+import MyTutor from "./screens/StudentScreens/MyTutor";
+import StudentHistory from "./screens/StudentScreens/StudentHistory";
+import StudentNotifications from "./screens/StudentScreens/StudentNotifications";
 
 function App() {
   const navigate = useNavigate();
@@ -48,10 +49,11 @@ function App() {
       "student-addsubject": "/student-addsubject",
       "findtutor": "/student-find-tutor",
       "studentclasses": "/student-classes",
-      "studentfeedback": "/student-feedback",
       "studentprofile": "/student-profile",
-      "studentbooking": "/student-booking",
       "studentcourses": "/student-courses",
+      "mytutor": "/student-my-tutor",
+      "studenthistory": "/student-history",
+      "studentnotifications": "/student-notifications",
 
       // --- Teacher Mappings ---
       "tutor-dashboard": "/tutor-dashboard",
@@ -117,13 +119,14 @@ function App() {
 
       {/* STUDENT ROUTES */}
       <Route path="/student-dashboard" element={<StudentDashboard onNavigate={handleNavigate} />} />
-      <Route path="/student-booking" element={<StudentBooking onNavigate={handleNavigate} />} />
       <Route path="/student-classes" element={<StudentClasses onNavigate={handleNavigate} />} />
-      <Route path="/student-feedback" element={<StudentFeedback onNavigate={handleNavigate} />} />
       <Route path="/student-profile" element={<StudentProfile onNavigate={handleNavigate} />} />
       <Route path="/student-addsubject" element={<StudentAddSubject onNavigate={handleNavigate} />} />
       <Route path="/student-find-tutor" element={<StudentFindTutor onNavigate={handleNavigate} />} />
       <Route path="/student-courses" element={<StudentCourses onNavigate={handleNavigate} />} />
+      <Route path="/student-my-tutor" element={<MyTutor onNavigate={handleNavigate} />} />
+      <Route path="/student-history" element={<StudentHistory onNavigate={handleNavigate} />} />
+      <Route path="/student-notifications" element={<StudentNotifications onNavigate={handleNavigate} />} />
 
       {/* FALLBACK */}
       <Route path="*" element={<Navigate to="/" />} />
