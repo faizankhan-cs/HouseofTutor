@@ -23,6 +23,13 @@ import TeacherAllClasses from "./screens/TeacherScreens/TeacherAllClasses";
 import TeacherFeedback from "./screens/TeacherScreens/TeacherFeedback";
 import TeacherProfile from "./screens/TeacherScreens/TeacherProfile";
 import TeacherNotifications from "./screens/TeacherScreens/TeacherNotifications";
+import TeacherStudentsOverview from "./screens/TeacherScreens/TeacherStudentsOverview";
+import TeacherCancelClasses from "./screens/TeacherScreens/TeacherCancelClasses";
+import TeacherMyStudents from "./screens/TeacherScreens/TeacherMyStudents";
+import TeacherStudentProfile from "./screens/TeacherScreens/TeacherStudentProfile";
+import TeacherHistory from "./screens/TeacherScreens/TeacherHistory";
+import TeacherMarkCourseDone from "./screens/TeacherScreens/TeacherMarkCourseDone";
+import TeacherPayment from "./screens/TeacherScreens/TeacherPayment";
 import StudentDashboard from "./screens/StudentScreens/StudentDashboard";
 import StudentClasses from "./screens/StudentScreens/StudentClasses";
 import StudentProfile from "./screens/StudentScreens/StudentProfile";
@@ -64,6 +71,12 @@ function App() {
       "teacher-feedback": "/teacher-feedback",
       "teacher-profile": "/teacher-profile",
       "teacher-notifications": "/teacher-notifications",
+      "teacherstudentsoverview": "/teacher-students-overview",
+      "teachercancelclasses": "/teacher-cancel-classes",
+      "teachermystudents": "/teacher-my-students",
+      "teacherhistory": "/teacher-history",
+      "teachermarkcoursedone": "/teacher-mark-course-done",
+      "teacherpayment": "/teacher-payment",
 
       // --- Admin Mappings ---
       "admin-dashboard": "/admin-dashboard",
@@ -116,6 +129,13 @@ function App() {
       <Route path="/teacher-feedback" element={<TeacherFeedback onNavigate={handleNavigate} />} />
       <Route path="/teacher-profile" element={<TeacherProfile onNavigate={handleNavigate} />} />
       <Route path="/teacher-notifications" element={<TeacherNotifications onNavigate={handleNavigate} />} />
+      <Route path="/teacher-students-overview" element={<TeacherStudentsOverview onNavigate={handleNavigate} />} />
+      <Route path="/teacher-cancel-classes" element={<TeacherCancelClasses onNavigate={handleNavigate} />} />
+      <Route path="/teacher-my-students" element={<TeacherMyStudents onNavigate={handleNavigate} />} />
+      <Route path="/teacher-student-profile/:studentId" element={<TeacherStudentProfile onNavigate={handleNavigate} />} />
+      <Route path="/teacher-history" element={<TeacherHistory onNavigate={handleNavigate} />} />
+      <Route path="/teacher-mark-course-done" element={<TeacherMarkCourseDone onNavigate={handleNavigate} />} />
+      <Route path="/teacher-payment" element={<TeacherPayment onNavigate={handleNavigate} />} />
 
       {/* STUDENT ROUTES */}
       <Route path="/student-dashboard" element={<StudentDashboard onNavigate={handleNavigate} />} />

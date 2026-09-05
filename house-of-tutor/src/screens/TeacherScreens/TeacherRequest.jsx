@@ -1,10 +1,12 @@
 import React, { useState, useEffect } from "react";
 import axios from "axios";
+import { useNavigate } from "react-router-dom";
 import "../../App.css";
 import TeacherLayout from "../../components/TeacherLayout";
 import { API_TUTOR } from "../../assets/config";
 
 function TeacherRequest({ onNavigate }) {
+  const navigate = useNavigate();
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -84,6 +86,12 @@ function TeacherRequest({ onNavigate }) {
                     onClick={() => handleAction(req.request_id, "reject")}
                   >
                     Reject
+                  </button>
+                  <button
+                    className="treq-btn-decline"
+                    onClick={() => navigate(`/teacher-student-profile/${req.student_id}`)}
+                  >
+                    View Profile
                   </button>
                 </div>
               </div>
