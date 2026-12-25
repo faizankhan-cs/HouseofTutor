@@ -1,29 +1,40 @@
 import React, { useEffect, useState } from "react";
 import axios from "axios";
-import "../../App.css";
+import {
+  IoBookOutline,
+  IoSchoolOutline,
+  IoPersonOutline,
+  IoCalendarOutline,
+  IoCheckmarkCircleOutline,
+  IoTimeOutline,
+  IoCloseCircleOutline,
+  IoHelpCircleOutline,
+} from "react-icons/io5";
 import AdminLayout from "../../components/AdminLayout";
 import { API_ADMIN } from "../../assets/config";
 
-function getStatusClass(status) {
-  if (status === "Pending") return "aac-status aac-status-pending";
-  if (status === "Cancelled") return "aac-status aac-status-cancelled";
-  if (status === "Completed") return "aac-status aac-status-completed";
-  return "aac-status";
-}
-
-function getStatusDot(status) {
-  if (status === "Pending") return "aac-dot aac-dot-pending";
-  if (status === "Cancelled") return "aac-dot aac-dot-cancelled";
-  if (status === "Completed") return "aac-dot aac-dot-completed";
-  return "aac-dot";
+function getStatusStyle(status) {
+  if (status === "Accepted" || status === "Complete") {
+    return { className: "aac-status-green", icon: <IoCheckmarkCircleOutline /> };
+  }
+  if (status === "Pending" || status === "RequestedByStudent" || status === "RequestedByTutor") {
+    return { className: "aac-status-amber", icon: <IoTimeOutline /> };
+  }
+  if (status === "Cancelled" || status === "Rejected") {
+    return { className: "aac-status-red", icon: <IoCloseCircleOutline /> };
+  }
+  return { className: "aac-status-gray", icon: <IoHelpCircleOutline /> };
 }
 
 function getBorderColor(status) {
-  if (status === "Pending") return "#e74c3c";
-  if (status === "Cancelled") return "#f39c12";
-  if (status === "Completed") return "#00897b";
-  return "#ccc";
+  const style = getStatusStyle(status).className;
+  if (style === "aac-status-green") return "#00897b";
+  if (style === "aac-status-amber") return "#e0a800";
+  if (style === "aac-status-red") return "#dc2626";
+  return "#94a3b8";
 }
+
+const FILTERS = ["All", "Pending", "Completed"];
 
 function AdminAllClasses({ onNavigate }) {
   const [classes, setClasses] = useState([]);
@@ -55,61 +66,92 @@ function AdminAllClasses({ onNavigate }) {
       cls.studentName?.toLowerCase().includes(search.toLowerCase()) ||
       cls.tutorName?.toLowerCase().includes(search.toLowerCase()) ||
       cls.subjectName?.toLowerCase().includes(search.toLowerCase());
-    const matchesStatus = statusFilter === "All" || cls.status === statusFilter;
+
+    let matchesStatus = true;
+    if (statusFilter === "Pending") matchesStatus = cls.status === "Pending";
+    else if (statusFilter === "Completed") matchesStatus = cls.status === "Complete";
+
     return matchesSearch && matchesStatus;
   });
 
   return (
     <AdminLayout currentScreen="adminallclasses" onNavigate={onNavigate}>
 
-      <div className="admin-subject-header">
+      <div className="admin-title-row">
+        <div>
+          <h2 className="admin-subject-title" style={{ marginBottom: 4 }}>Class Management</h2>
+          <p className="admin-subject-subtitle" style={{ marginTop: 0 }}>
+            Overview of scheduled and active sessions
+          </p>
+        </div>
+        {!loading && (
+          <span className="aac-total-badge">{classes.length} Total</span>
+        )}
+      </div>
+
+      <div className="search-wrapper">
+        <span className="search-icon">🔍</span>
         <input
           type="text"
-          className="td-modal-input"
           placeholder="Search by student, tutor, or subject..."
+          className="search-input"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          style={{ marginBottom: "8px" }}
         />
-        <select
-          className="td-modal-input"
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-        >
-          <option value="All">All Statuses</option>
-          <option value="Pending">Pending</option>
-          <option value="Accepted">Accepted</option>
-          <option value="Complete">Complete</option>
-          <option value="Cancelled">Cancelled</option>
-          <option value="Rejected">Rejected</option>
-        </select>
+      </div>
+
+      <div className="aac-filter-row">
+        {FILTERS.map((f) => (
+          <button
+            key={f}
+            className={`aac-filter-pill ${statusFilter === f ? "active" : ""}`}
+            onClick={() => setStatusFilter(f)}
+          >
+            {f}
+          </button>
+        ))}
       </div>
 
       {loading ? (
         <p className="loader">Loading classes...</p>
       ) : filteredClasses.length > 0 ? (
-        filteredClasses.map((cls) => (
-          <div
-            className="aac-card"
-            key={cls.id}
-            style={{ borderLeft: `4px solid ${getBorderColor(cls.status)}` }}
-          >
-            <div className="aac-top">
-              <div className="aac-left">
-                <p className="aac-student">{cls.studentName}</p>
-                <p className="aac-tutor">Tutor: {cls.tutorName}</p>
+        filteredClasses.map((cls) => {
+          const statusStyle = getStatusStyle(cls.status);
+          return (
+            <div
+              className="aac-card"
+              key={cls.id}
+              style={{ borderLeft: `4px solid ${getBorderColor(cls.status)}` }}
+            >
+              <div className="aac-top">
+                <div className="aac-subject-row">
+                  <span className="aac-subject-icon"><IoBookOutline /></span>
+                  <span className="aac-subject">{cls.subjectName}</span>
+                </div>
+                <div className={`aac-status ${statusStyle.className}`}>
+                  {statusStyle.icon}
+                  {cls.status}
+                </div>
               </div>
-              <div className="aac-right">
-                <p className="aac-subject">{cls.subjectName}</p>
-                <p className="aac-date">{cls.classTime ? new Date(cls.classTime).toLocaleString() : "N/A"}</p>
+
+              <div className="aac-info-row">
+                <IoSchoolOutline />
+                Student: <b>{cls.studentName}</b>
               </div>
-              <div className={getStatusClass(cls.status)}>
-                <span className={getStatusDot(cls.status)}></span>
-                {cls.status}
+              <div className="aac-info-row">
+                <IoPersonOutline />
+                Tutor: <b>{cls.tutorName}</b>
+              </div>
+
+              <hr className="aac-divider" />
+
+              <div className="aac-date-row">
+                <IoCalendarOutline />
+                {cls.classTime ? new Date(cls.classTime).toLocaleString() : "N/A"}
               </div>
             </div>
-          </div>
-        ))
+          );
+        })
       ) : (
         <p className="no-data">No classes found.</p>
       )}

@@ -1,6 +1,5 @@
-﻿using HouseofTutor.Models;
+using HouseofTutor.Models;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
@@ -37,8 +36,7 @@ namespace HouseofTutorAPI.Controllers
                 x.FatherCnic == parent.Cnic);
         }
 
-        // GET ALL CHILDREN OF LOGGED-IN PARENT
-        [HttpGet("my-children")]
+        [HttpGet("my-children")]  // GET ALL CHILDREN OF LOGGED-IN PARENT
         public async Task<IActionResult> GetMyChildren()
         {
             try
@@ -77,6 +75,8 @@ namespace HouseofTutorAPI.Controllers
                     join u in db.Users
                         on s.UserId equals u.UserId
                     where s.FatherCnic == parent.Cnic
+                     && s.FeeResponsibility != null
+                  && s.FeeResponsibility.ToLower() == "byparent"
                     select new
                     {
                         s.StudentId,
@@ -255,6 +255,139 @@ namespace HouseofTutorAPI.Controllers
                     message = ex.Message
                 });
             }
+        }
+
+        // [TASK-12: Attendance view] START
+        // GET api/Parent/child-attendance/{studentId}
+        // Attendance % (overall + per course), topics and Present/Absent of one child.
+        [HttpGet("child-attendance/{studentId}")]
+        public async Task<IActionResult> ChildAttendance(int studentId)
+        {
+            try
+            {
+                var verify = await VerifyChild(studentId);
+                if (verify == null)
+                    return Unauthorized(new { message = "This student does not belong to you." });
+
+                return Ok(await HouseofTutor.Services.AttendanceReport.BuildAsync(db, studentId));
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, new { message = ex.Message });
+            }
+        }
+        // [TASK-12] END
+
+        // [TASK-17: Test marks] GET api/Parent/child-test-marks/{studentId}
+        [HttpGet("child-test-marks/{studentId}")]
+        public async Task<IActionResult> ChildTestMarks(int studentId)
+        {
+            if (await VerifyChild(studentId) == null)
+                return Unauthorized(new { message = "This student does not belong to you." });
+
+            return Ok(await HouseofTutor.Services.TestMarks.BuildAsync(db, studentId));
+        }
+
+        // [MARYAM-M1: Parent] payments of all children
+        [HttpGet("children-payment-history")]
+        public async Task<IActionResult> ChildrenPaymentHistory()
+        {
+            if (!int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var userId))
+                return Unauthorized(new { message = "User not logged in." });
+            var cnic = await db.Users.Where(u => u.UserId == userId && u.Role == "Parent").Select(u => u.Cnic).FirstOrDefaultAsync();
+            if (string.IsNullOrWhiteSpace(cnic))
+                return Ok(new { payments = Array.Empty<object>() });
+
+            var payments = await (
+                from p in db.Payments.AsNoTracking()
+                join f in db.StudentCourseFees.AsNoTracking() on p.FeeId equals f.FeeId
+                join s in db.Students.AsNoTracking() on f.StudentId equals s.StudentId
+                join c in db.Courses.AsNoTracking() on f.CourseId equals c.CourseId
+                join t in db.Tutors.AsNoTracking() on f.TutorId equals t.TutorId
+                where s.FatherCnic == cnic
+                orderby p.PaymentDate descending
+                select new
+                {
+                    p.PaymentId,
+                    studentId = s.StudentId,
+                    student = s.User.FullName,
+                    course = c.CourseTitle,
+                    tutor = t.User.FullName,
+                    p.Amount,
+                    p.PaymentType,
+                    p.PaymentDate,
+                    p.TutorStatus,
+                    p.ParentStatus
+                }).ToListAsync();
+
+            // [GROUPFEE]
+            var groupPayments = await (
+                from p in db.Payments.AsNoTracking()
+                join f in db.StudyGroupFees.AsNoTracking() on p.GroupFeeId equals (int?)f.GroupFeeId
+                join s in db.Students.AsNoTracking() on f.StudentId equals s.StudentId
+                join c in db.Courses.AsNoTracking() on f.CourseId equals c.CourseId
+                join t in db.Tutors.AsNoTracking() on f.TutorId equals t.TutorId
+                where s.FatherCnic == cnic
+                select new
+                {
+                    p.PaymentId,
+                    studentId = s.StudentId,
+                    student = s.User.FullName,
+                    course = c.CourseTitle + " (group)",
+                    tutor = t.User.FullName,
+                    p.Amount,
+                    p.PaymentType,
+                    p.PaymentDate,
+                    p.TutorStatus,
+                    p.ParentStatus
+                }).ToListAsync();
+            payments.AddRange(groupPayments);
+            payments = payments.OrderByDescending(p => p.PaymentDate).ToList();
+
+            return Ok(new { payments });
+        }
+
+        // [MARYAM-M1: Parent] a child's make-up classes, with room
+        [HttpGet("child-makeups/{studentId}")]
+        public async Task<IActionResult> ChildMakeUps(int studentId)
+        {
+            if (await VerifyChild(studentId) == null)
+                return Unauthorized(new { message = "This student does not belong to you." });
+
+            var rows = await (
+                from r in db.Requests.AsNoTracking()
+                join c in db.Courses on r.CourseId equals c.CourseId
+                join t in db.Tutors on r.TutorId equals t.TutorId
+                where r.StudentId == studentId && r.RequestType == "MakeUp"
+                orderby r.ClassDate descending
+                select new
+                {
+                    r.RequestId, c.CourseTitle, tutor = t.User.FullName, r.TutorId, r.StudyGroupId,
+                    r.ClassDate, r.Day, r.Time, r.Status, r.TopicCovered
+                }).ToListAsync();
+
+            var tutorIds = rows.Select(r => r.TutorId ?? 0).Distinct().ToList();
+            var rooms = await (
+                from m in db.MakeupRooms.AsNoTracking()
+                join room in db.LtRooms on m.LtRoomId equals room.LtRoomId
+                where tutorIds.Contains(m.TutorId)
+                select new { m.TutorId, m.ClassDate, m.StartTime, m.StudyGroupId, m.StudentId, room.RoomName }).ToListAsync();
+
+            return Ok(rows.Select(r => new
+            {
+                r.RequestId,
+                courseTitle = r.CourseTitle,
+                r.tutor,
+                date = r.ClassDate?.ToString("yyyy-MM-dd"),
+                day = r.Day,
+                time = r.Time,
+                status = r.Status,
+                topics = r.TopicCovered,
+                room = HouseofTutor.Services.Scheduling.TryRange(r.Time, out var from, out _)
+                    ? rooms.FirstOrDefault(m => m.TutorId == r.TutorId && m.ClassDate == r.ClassDate && m.StartTime == from &&
+                          (r.StudyGroupId != null ? m.StudyGroupId == r.StudyGroupId : m.StudentId == studentId))?.RoomName
+                    : null
+            }));
         }
 
         // GET CHILD SCHEDULE
@@ -458,7 +591,7 @@ namespace HouseofTutorAPI.Controllers
                 // Get all children of this parent
                 var children = db.Students
                     .Include(s => s.User)
-                    .Where(s => s.FatherCnic == parent.Cnic)
+                    .Where(s => s.FatherCnic == parent.Cnic && s.FeeResponsibility == "ByParent")
                     .ToList();
 
                 if (!children.Any())

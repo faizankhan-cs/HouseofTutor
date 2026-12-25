@@ -1,8 +1,12 @@
 import React, { useState, useEffect } from "react";
 import axios from "axios";
-import "../../App.css";
+import {
+  IoCloseCircleOutline, IoTimeOutline, IoRepeat, IoCheckmarkDoneCircleOutline,
+} from "react-icons/io5";
 import TeacherLayout from "../../components/TeacherLayout";
-import { API_TUTOR, API_STUDENT } from "../../assets/config";
+import { API_TUTOR } from "../../assets/config";
+import { confirmDialog } from "../../components/notifier";
+import CancellationList from "../../components/CancellationList"; // [FRIEND-B4]
 
 function TeacherCancelClasses({ onNavigate }) {
   const [classes, setClasses] = useState([]);
@@ -13,7 +17,7 @@ function TeacherCancelClasses({ onNavigate }) {
   const [availableSlots, setAvailableSlots] = useState([]);
   const [selectedRequestId, setSelectedRequestId] = useState(null);
   const [selectedSlot, setSelectedSlot] = useState(null);
-  const [selectedDate, setSelectedDate] = useState("");
+  const [actionType, setActionType] = useState("Reschedule");
   const [submittingSlot, setSubmittingSlot] = useState(false);
 
   useEffect(() => {
@@ -36,61 +40,46 @@ function TeacherCancelClasses({ onNavigate }) {
   };
 
   const handleReschedule = async (requestId) => {
-    if (!window.confirm("Are you sure you want to reschedule this session?")) return;
+    if (!await confirmDialog("Are you sure you want to reschedule this session?")) return;
+    await startSchedule(requestId, "Reschedule");
+  };
+
+  // Tutor picks one of the backend-provided slots (day, time, classDate),
+  // then sends a create-reschedule / create-preschedule request to the student.
+  const startSchedule = async (requestId, type) => {
     try {
       setReschedulingId(requestId);
       const token = localStorage.getItem("token");
-      const response = await axios.post(`${API_TUTOR}/reschedule`, { requestId }, {
+      const response = await axios.get(`${API_TUTOR}/available-slots/${requestId}/${type}`, {
         headers: { Authorization: `Bearer ${token}` }
       });
-      const result = response.data;
-
-      if (result.autoScheduled) {
-        alert(`Class automatically rescheduled.\n\nDay: ${result.data.day}\nTime: ${result.data.time}\nDate: ${result.data.classDate}`);
-        fetchCancelledClasses();
-      } else if (result.manualRequired) {
-        alert(result.message || "No common slot found — please pick a slot manually.");
-        setSelectedRequestId(requestId);
-        await loadManualSlots(requestId, token);
-      } else {
-        alert(result.message || "Class rescheduled.");
-      }
+      setSelectedRequestId(requestId);
+      setActionType(type);
+      setAvailableSlots(
+        Array.isArray(response.data?.availableSlots) ? response.data.availableSlots : []
+      );
+      setSelectedSlot(null);
+      setShowSlotModal(true);
     } catch (error) {
-      console.error("Reschedule error:", error);
-      alert(error.response?.data?.message || "Unable to reschedule class.");
+      console.error("Load available slots error:", error);
+      alert(error.response?.data?.message || "Failed to fetch available slots.");
     } finally {
       setReschedulingId(null);
     }
   };
 
-  const loadManualSlots = async (requestId, token) => {
-    try {
-      const response = await axios.get(`${API_STUDENT}/available-slots/${requestId}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      setAvailableSlots(Array.isArray(response.data) ? response.data : []);
-      setSelectedSlot(null);
-      setSelectedDate("");
-      setShowSlotModal(true);
-    } catch (error) {
-      console.error("Load manual slots error:", error);
-      alert("Failed to fetch alternative available slots");
-    }
-  };
-
-  const submitManualSlot = async () => {
+  const submitSlot = async () => {
     if (!selectedSlot) return alert("Please select a slot.");
-    if (!selectedDate) return alert("Please select a date.");
 
     try {
       setSubmittingSlot(true);
       const token = localStorage.getItem("token");
-      const response = await axios.post(`${API_TUTOR}/manual-schedule`, {
-        requestId: selectedRequestId,
-        day: selectedSlot.day,
-        time: selectedSlot.time,
-        classDate: selectedDate,
-        requestType: "Reschedule",
+      const endpoint = actionType === "Reschedule" ? "create-reschedule" : "create-preschedule";
+      const response = await axios.post(`${API_TUTOR}/${endpoint}`, {
+        ParentRequestId: selectedRequestId,
+        Day: selectedSlot.day,
+        Time: selectedSlot.time,
+        NewClassDate: selectedSlot.classDate,
       }, {
         headers: { Authorization: `Bearer ${token}` }
       });
@@ -98,40 +87,98 @@ function TeacherCancelClasses({ onNavigate }) {
       setShowSlotModal(false);
       fetchCancelledClasses();
     } catch (error) {
-      console.error("Manual schedule error:", error);
-      alert(error.response?.data?.message || "Failed to book manual selection slot.");
+      console.error("Schedule request error:", error);
+      const data = error.response?.data;
+      alert((typeof data === "string" ? data : data?.message) || "Failed to send schedule request.");
     } finally {
       setSubmittingSlot(false);
     }
   };
 
+  const getInitials = (name) => {
+    if (!name) return "?";
+    return name.trim().split(/\s+/).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
+  };
+
+  const formatDate = (dateStr) => {
+    if (!dateStr) return "-";
+    return new Date(dateStr).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+  };
+
   return (
     <TeacherLayout currentScreen="teachercancelclasses" onNavigate={onNavigate}>
-      <h2 className="scl-title">Cancelled Classes</h2>
+      <CancellationList role="tutor" />
+      <div className="tdc-header">
+        <div>
+          <h2 className="tdc-title">Cancelled Classes</h2>
+          <p className="tdc-subtitle">Cancelled sessions you can reschedule with your students</p>
+        </div>
+        {!loading && (
+          <span className="tdc-count">
+            {classes.length} {classes.length === 1 ? "class" : "classes"}
+          </span>
+        )}
+      </div>
 
       {loading ? (
-        <p className="loader">Fetching cancelled classes...</p>
+        <div className="tdc-empty">
+          <IoCloseCircleOutline />
+          <p>Fetching cancelled classes...</p>
+        </div>
       ) : classes.length > 0 ? (
-        classes.map((cls) => (
-          <div className="ttc-card" key={cls.request_id}>
-            <p className="ttc-time">{cls.class_date || "-"} | {cls.day ? `${cls.day}, ` : ""}{cls.time || "-"}</p>
-            <p className="ttc-detail">Student: {cls.student_name}</p>
-            <p className="ttc-detail">Subject: {cls.course_name}</p>
-            <p className="ttc-detail">Status: {cls.status}</p>
-
-            <div className="ttc-actions">
-              <button
-                className="ttc-btn"
-                disabled={reschedulingId === cls.request_id}
-                onClick={() => handleReschedule(cls.request_id)}
-              >
-                {reschedulingId === cls.request_id ? "Rescheduling..." : "Reschedule Class"}
-              </button>
-            </div>
-          </div>
-        ))
+        <div className="tdc-table-wrap">
+          <table className="tdc-table">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Time</th>
+                <th className="tdc-col-left">Student</th>
+                <th>Subject</th>
+                <th>Status</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {classes.map((cls) => (
+                <tr key={cls.request_id}>
+                  <td className="tdc-nowrap">
+                    <div className="tdc-strong">{formatDate(cls.class_date)}</div>
+                    <div className="tas2-muted">{cls.day}</div>
+                  </td>
+                  <td className="tdc-nowrap">
+                    <span className="tdc-time"><IoTimeOutline /> {cls.time || "-"}</span>
+                  </td>
+                  <td className="tdc-col-left">
+                    <div className="tdc-student">
+                      <div className="tdc-avatar">{getInitials(cls.student_name)}</div>
+                      <span className="tdc-name">{cls.student_name}</span>
+                    </div>
+                  </td>
+                  <td className="tdc-strong">{cls.course_name}</td>
+                  <td>
+                    <span className="tas2-grade tas2-grade-d">{cls.status || "Cancelled"}</span>
+                  </td>
+                  <td className="tdc-nowrap">
+                    <div className="tdc-actions">
+                      <button
+                        className="tdc-btn tdc-btn-primary"
+                        disabled={reschedulingId === cls.request_id}
+                        onClick={() => handleReschedule(cls.request_id)}
+                      >
+                        <IoRepeat /> {reschedulingId === cls.request_id ? "Rescheduling..." : "Reschedule Class"}
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       ) : (
-        <p className="no-data">You don't have any pending cancelled classes to reschedule right now.</p>
+        <div className="tdc-empty">
+          <IoCheckmarkDoneCircleOutline />
+          <p>You don't have any pending cancelled classes to reschedule right now.</p>
+        </div>
       )}
 
       {showSlotModal && (
@@ -148,7 +195,7 @@ function TeacherCancelClasses({ onNavigate }) {
                     className={`scl-slot-item ${selectedSlot === slot ? "scl-slot-selected" : ""}`}
                     onClick={() => setSelectedSlot(slot)}
                   >
-                    {slot.day} — {slot.time}
+                    {slot.day} — {String(slot.classDate || "").slice(0, 10)} — {slot.time}
                   </div>
                 ))}
               </div>
@@ -156,16 +203,9 @@ function TeacherCancelClasses({ onNavigate }) {
               <p className="scl-no-slots">No alternative slots available.</p>
             )}
 
-            <label className="td-modal-label">Select New Date</label>
-            <input
-              type="date"
-              className="td-modal-input"
-              value={selectedDate}
-              onChange={(e) => setSelectedDate(e.target.value)}
-            />
 
             <div className="td-modal-actions">
-              <button className="td-save-btn" onClick={submitManualSlot} disabled={submittingSlot}>
+              <button className="td-save-btn" onClick={submitSlot} disabled={submittingSlot}>
                 {submittingSlot ? "Sending..." : "Confirm"}
               </button>
               <button className="td-cancel-btn" onClick={() => setShowSlotModal(false)} disabled={submittingSlot}>

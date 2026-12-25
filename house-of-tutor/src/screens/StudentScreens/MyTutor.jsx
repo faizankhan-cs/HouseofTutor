@@ -1,7 +1,11 @@
 import React, { useEffect, useState } from "react";
-import "../../App.css";
+import {
+  IoSchoolOutline, IoHourglassOutline, IoCheckmarkDoneCircleOutline, IoCheckmarkCircle,
+  IoStarOutline, IoCreateOutline,
+} from "react-icons/io5";
 import StudentLayout from "../../components/StudentLayout";
 import { API_STUDENT } from "../../assets/config";
+import LeaveCourses from "../../components/LeaveCourses"; // [FRIEND-B4]
 
 function MyTutor({ onNavigate }) {
   const [tutors, setTutors] = useState([]);
@@ -125,49 +129,129 @@ function MyTutor({ onNavigate }) {
     }
   };
 
+  const completedCount = tutors.filter((t) => t.isCompleted).length;
+
+  const getInitials = (name) => {
+    if (!name) return "?";
+    return name.trim().split(/\s+/).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
+  };
+
+  // Grades are free text (e.g. "A", "B+", "92%"); colour by leading letter when there is one.
+  const gradeClass = (g) => {
+    const first = (g || "").trim().charAt(0).toLowerCase();
+    return ["a", "b", "c", "d", "f"].includes(first) ? `tas2-grade-${first}` : "";
+  };
+
   return (
     <StudentLayout currentScreen="mytutor" onNavigate={onNavigate}>
-      <h2 className="scl-title">My Tutors</h2>
+      <div className="tdc-header tdc-header-center">
+        <div>
+          <h2 className="tdc-title">My Tutors</h2>
+          <p className="tdc-subtitle">Tutors teaching your courses, your grades and feedback</p>
+        </div>
+        {!loading && (
+          <div className="tas2-header-right tas2-header-right-abs">
+            <span className="tdc-count">
+              {tutors.length} {tutors.length === 1 ? "tutor" : "tutors"}
+            </span>
+          </div>
+        )}
+      </div>
 
       {loading ? (
-        <p className="loader">Loading your tutors...</p>
+        <div className="tdc-empty">
+          <IoSchoolOutline />
+          <p>Loading your tutors...</p>
+        </div>
       ) : tutors.length > 0 ? (
-        tutors.map((item, index) => (
-          <div className="scl-card" key={`${item.tutorId}-${item.courseId}-${index}`}>
-            <div className="scl-card-accent"></div>
-            <div className="scl-card-content">
-              <div className="scl-card-top">
-                <h3 className="scl-course-title">{item.courseName}</h3>
-                {item.grade && (
-                  <span className="scl-status scl-status-accepted">{item.grade}</span>
-                )}
+        <>
+          <div className="tso-stats pay-stats">
+            <div className="tso-stat tso-stat-primary">
+              <span className="tso-stat-icon"><IoSchoolOutline /></span>
+              <div>
+                <p className="tso-stat-label">Total Courses</p>
+                <p className="tso-stat-value">{tutors.length}</p>
               </div>
-
-              <p className="scl-tutor-name">Tutor: {item.tutorName}</p>
-
-              <p className="scl-type-text">
-                {item.isCompleted ? "Course Completed" : "In Progress"}
-              </p>
-
-              <div className="scl-actions">
-                <button className="scl-action-btn" onClick={() => openGradeModal(item)}>
-                  {item.grade ? "Update Grade" : "Add Grade"}
-                </button>
-                {item.isCompleted && (
-                  !item.feedbackGiven ? (
-                    <button className="scl-action-btn" onClick={() => openFeedbackModal(item)}>
-                      Give Feedback
-                    </button>
-                  ) : (
-                    <span className="scl-status scl-status-accepted">Feedback Given</span>
-                  )
-                )}
+            </div>
+            <div className="tso-stat">
+              <span className="tso-stat-icon"><IoHourglassOutline /></span>
+              <div>
+                <p className="tso-stat-label">In Progress</p>
+                <p className="tso-stat-value">{tutors.length - completedCount}</p>
+              </div>
+            </div>
+            <div className="tso-stat">
+              <span className="tso-stat-icon"><IoCheckmarkDoneCircleOutline /></span>
+              <div>
+                <p className="tso-stat-label">Completed</p>
+                <p className="tso-stat-value">{completedCount}</p>
               </div>
             </div>
           </div>
-        ))
+
+          <div className="tdc-table-wrap">
+            <table className="tdc-table tsf-table">
+              <thead>
+                <tr>
+                  <th className="tdc-col-left">Tutor</th>
+                  <th>Course</th>
+                  <th>My Grade</th>
+                  <th>Status</th>
+                  <th>Feedback</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {tutors.map((item, index) => (
+                  <tr key={`${item.tutorId}-${item.courseId}-${index}`}>
+                    <td className="tdc-col-left">
+                      <div className="tdc-student">
+                        <div className="tdc-avatar">{getInitials(item.tutorName)}</div>
+                        <span className="tdc-name">{item.tutorName}</span>
+                      </div>
+                    </td>
+                    <td className="tdc-strong">{item.courseName}</td>
+                    <td>
+                      {item.grade
+                        ? <span className={`tas2-grade ${gradeClass(item.grade)}`}>{item.grade}</span>
+                        : <span className="tas2-muted">—</span>}
+                    </td>
+                    <td>
+                      <span className={item.isCompleted ? "tas2-grade tas2-grade-a" : "tas2-grade tas2-grade-b"}>
+                        {item.isCompleted ? "Completed" : "In Progress"}
+                      </span>
+                    </td>
+                    <td className="tdc-nowrap">
+                      {!item.isCompleted ? (
+                        <span className="tas2-muted">After completion</span>
+                      ) : item.feedbackGiven ? (
+                        <span className="tso-done-text"><IoCheckmarkCircle /> Given</span>
+                      ) : (
+                        <div className="tdc-actions">
+                          <button className="tdc-btn tdc-btn-outline" onClick={() => openFeedbackModal(item)}>
+                            <IoStarOutline /> Give Feedback
+                          </button>
+                        </div>
+                      )}
+                    </td>
+                    <td className="tdc-nowrap">
+                      <div className="tdc-actions">
+                        <button className="tdc-btn tdc-btn-primary" onClick={() => openGradeModal(item)}>
+                          <IoCreateOutline /> {item.grade ? "Update Grade" : "Add Grade"}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
       ) : (
-        <p className="no-data">No tutors found. Enroll in a course and get a class accepted first.</p>
+        <div className="tdc-empty">
+          <IoSchoolOutline />
+          <p>No tutors found. Enroll in a course and get a class accepted first.</p>
+        </div>
       )}
 
       {feedbackVisible && (
@@ -236,6 +320,7 @@ function MyTutor({ onNavigate }) {
           </div>
         </div>
       )}
+      <LeaveCourses role="student" />
     </StudentLayout>
   );
 }

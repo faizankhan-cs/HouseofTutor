@@ -1,10 +1,4 @@
-﻿//namespace HouseofTutor.Services
-//{
-//    public class GeoServices
-//    {
-//    }
-//}
-using System.Text.Json;
+﻿using System.Text.Json;
 namespace HouseofTutor.Services
 {
 

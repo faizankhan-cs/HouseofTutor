@@ -1,8 +1,11 @@
 import React, { useEffect, useState } from "react";
 import axios from "axios";
-import "../../App.css";
+import { IoMailOutline, IoCallOutline, IoCardOutline, IoLocationOutline, IoCloseCircleOutline, IoBanOutline } from "react-icons/io5";
 import AdminLayout from "../../components/AdminLayout";
 import { API_ADMIN } from "../../assets/config";
+import { confirmDialog } from "../../components/notifier";
+
+const STUDENT_AVATAR = "https://cdn-icons-png.flaticon.com/512/3135/3135810.png";
 
 function AdminStudent({ onNavigate }) {
   const [students, setStudents] = useState([]);
@@ -28,7 +31,7 @@ function AdminStudent({ onNavigate }) {
   };
 
   const blockStudent = async (id) => {
-    if (!window.confirm("Are you sure you want to block this student?")) return;
+    if (!await confirmDialog("Are you sure you want to block this student?")) return;
     try {
       const token = localStorage.getItem("token");
       const response = await axios.put(`${API_ADMIN}/block-student/${id}`, {}, {
@@ -43,7 +46,7 @@ function AdminStudent({ onNavigate }) {
   };
 
   const rejectStudent = async (id) => {
-    if (!window.confirm("Are you sure you want to reject this student?")) return;
+    if (!await confirmDialog("Are you sure you want to reject this student?")) return;
     try {
       const token = localStorage.getItem("token");
       const response = await axios.put(`${API_ADMIN}/reject-student/${id}`, {}, {
@@ -60,21 +63,42 @@ function AdminStudent({ onNavigate }) {
   return (
     <AdminLayout currentScreen="adminstudent" onNavigate={onNavigate}>
 
+      <div className="admin-title-row">
+        <h2 className="scl-title" style={{ margin: 0 }}>All Students</h2>
+        {!loading && students.length > 0 && (
+          <span className="admin-total-badge">{students.length} Total</span>
+        )}
+      </div>
+
       {loading ? (
         <p className="loader">Loading students...</p>
       ) : students.length > 0 ? (
         students.map((student) => (
           <div className="admin-student-card" key={student.id}>
             <div className="admin-student-top">
-              <span className="admin-student-emoji">🎓</span>
+              <img className="admin-student-avatar" src={STUDENT_AVATAR} alt="" />
               <div>
                 <p className="admin-student-name">{student.fullName}</p>
-                <p className="admin-student-semester">{student.email} — {student.location || "No location"}</p>
+                <span className="admin-status-pill approved">
+                  <span className="dot"></span> {student.status || "Active"}
+                </span>
               </div>
             </div>
+
+            <div className="admin-detail-grid">
+              <div className="admin-detail-item"><IoMailOutline /><span>{student.email || "Not Available"}</span></div>
+              <div className="admin-detail-item"><IoCallOutline /><span>{student.phone || "Not Available"}</span></div>
+              <div className="admin-detail-item"><IoCardOutline /><span>CNIC: {student.cnic || "Not Available"}</span></div>
+              <div className="admin-detail-item"><IoLocationOutline /><span>{student.location || "Not Available"}</span></div>
+            </div>
+
             <div className="admin-student-actions">
-              <button className="admin-btn-view" onClick={() => blockStudent(student.id)}>Block</button>
-              <button className="admin-btn-remove" onClick={() => rejectStudent(student.id)}>Reject</button>
+              <button className="admin-btn-ghost" onClick={() => rejectStudent(student.id)}>
+                <IoCloseCircleOutline /> Reject
+              </button>
+              <button className="admin-btn-outline-block" onClick={() => blockStudent(student.id)}>
+                <IoBanOutline /> Block Account
+              </button>
             </div>
           </div>
         ))

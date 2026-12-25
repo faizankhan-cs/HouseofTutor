@@ -1,21 +1,25 @@
 import React, { useState, useEffect } from "react";
 import axios from "axios";
-import "../../App.css";
+import {
+  IoTimeOutline, IoCalendarOutline, IoCheckmarkCircle, IoPlaySkipBack, IoRepeat, IoCloseCircle,
+} from "react-icons/io5";
 import TeacherLayout from "../../components/TeacherLayout";
-import { API_TUTOR, API_STUDENT } from "../../assets/config";
+import { API_TUTOR } from "../../assets/config";
+import { confirmDialog } from "../../components/notifier";
+import ClassReportModal from "../../components/ClassReportModal"; // [TASK-11: Class attendance]
 
 function TeacherAllClasses({ onNavigate }) {
   const [classes, setClasses] = useState([]);
   const [loading, setLoading] = useState(true);
   const [processingId, setProcessingId] = useState(null);
+  const [reportRequestId, setReportRequestId] = useState(null); // [TASK-11: Class attendance] class whose report window is open
 
-  // Manual slot-picker modal (fallback when auto-schedule can't find a common slot)
+  // Slot-picker modal for re-schedule / pre-schedule
   const [showSlotModal, setShowSlotModal] = useState(false);
   const [availableSlots, setAvailableSlots] = useState([]);
   const [selectedRequestId, setSelectedRequestId] = useState(null);
   const [actionType, setActionType] = useState("");
   const [selectedSlot, setSelectedSlot] = useState(null);
-  const [selectedDate, setSelectedDate] = useState("");
   const [submittingSlot, setSubmittingSlot] = useState(false);
 
   useEffect(() => {
@@ -37,25 +41,14 @@ function TeacherAllClasses({ onNavigate }) {
     }
   };
 
-  const heldClass = async (requestId) => {
-    try {
-      setProcessingId(requestId);
-      const token = localStorage.getItem("token");
-      const response = await axios.put(`${API_TUTOR}/complete-class/${requestId}`, {}, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      alert(response.data?.message || "Class marked as completed.");
-      fetchAllClasses();
-    } catch (error) {
-      console.error("Complete class error:", error);
-      alert(error.response?.data?.message || "Failed to mark class as completed.");
-    } finally {
-      setProcessingId(null);
-    }
+  // [TASK-11: Class attendance] "Complete" now opens the Topic + Present/Absent window.
+  // Saving there completes the class (backend save-class-report); visiting tutors just confirm.
+  const heldClass = (requestId) => {
+    setReportRequestId(requestId);
   };
 
   const cancelClass = async (requestId) => {
-    if (!window.confirm("Are you sure you want to cancel this class session?")) return;
+    if (!await confirmDialog("Are you sure you want to cancel this class session?")) return;
     try {
       setProcessingId(requestId);
       const token = localStorage.getItem("token");
@@ -72,62 +65,42 @@ function TeacherAllClasses({ onNavigate }) {
     }
   };
 
-  const handleScheduleProcess = async (requestId, type) => {
+  // Tutor picks one of the backend-provided slots (day, time, classDate),
+  // then sends a create-reschedule / create-preschedule request to the student.
+  const startSchedule = async (requestId, type) => {
     try {
       setProcessingId(requestId);
       const token = localStorage.getItem("token");
-      const endpoint = type === "Reschedule" ? "reschedule" : "preschedule";
-
-      const response = await axios.post(`${API_TUTOR}/${endpoint}`, { requestId }, {
+      const response = await axios.get(`${API_TUTOR}/available-slots/${requestId}/${type}`, {
         headers: { Authorization: `Bearer ${token}` }
       });
-      const result = response.data;
-
-      if (result.autoScheduled) {
-        alert(result.message || "Class automatically updated!");
-        fetchAllClasses();
-      } else if (result.manualRequired) {
-        alert(result.message || "No common slot found — please pick a slot manually.");
-        setSelectedRequestId(requestId);
-        setActionType(type);
-        await loadManualSlots(requestId, token);
-      }
+      setSelectedRequestId(requestId);
+      setActionType(type);
+      setAvailableSlots(
+        Array.isArray(response.data?.availableSlots) ? response.data.availableSlots : []
+      );
+      setSelectedSlot(null);
+      setShowSlotModal(true);
     } catch (error) {
-      console.error("Schedule process error:", error);
-      alert(error.response?.data?.message || "Operation failed");
+      console.error("Load available slots error:", error);
+      alert(error.response?.data?.message || "Failed to fetch available slots.");
     } finally {
       setProcessingId(null);
     }
   };
 
-  const loadManualSlots = async (requestId, token) => {
-    try {
-      const response = await axios.get(`${API_STUDENT}/available-slots/${requestId}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      setAvailableSlots(Array.isArray(response.data) ? response.data : []);
-      setSelectedSlot(null);
-      setSelectedDate("");
-      setShowSlotModal(true);
-    } catch (error) {
-      console.error("Load manual slots error:", error);
-      alert("Failed to fetch alternative available slots");
-    }
-  };
-
-  const submitManualSlot = async () => {
+  const submitSlot = async () => {
     if (!selectedSlot) return alert("Please select a slot.");
-    if (!selectedDate) return alert("Please select a date.");
 
     try {
       setSubmittingSlot(true);
       const token = localStorage.getItem("token");
-      const response = await axios.post(`${API_TUTOR}/manual-schedule`, {
-        requestId: selectedRequestId,
-        day: selectedSlot.day,
-        time: selectedSlot.time,
-        classDate: selectedDate,
-        requestType: actionType,
+      const endpoint = actionType === "Reschedule" ? "create-reschedule" : "create-preschedule";
+      const response = await axios.post(`${API_TUTOR}/${endpoint}`, {
+        ParentRequestId: selectedRequestId,
+        Day: selectedSlot.day,
+        Time: selectedSlot.time,
+        NewClassDate: selectedSlot.classDate,
       }, {
         headers: { Authorization: `Bearer ${token}` }
       });
@@ -135,53 +108,112 @@ function TeacherAllClasses({ onNavigate }) {
       setShowSlotModal(false);
       fetchAllClasses();
     } catch (error) {
-      console.error("Manual schedule error:", error);
-      alert(error.response?.data?.message || "Failed to book manual selection slot.");
+      console.error("Schedule request error:", error);
+      const data = error.response?.data;
+      alert((typeof data === "string" ? data : data?.message) || "Failed to send schedule request.");
     } finally {
       setSubmittingSlot(false);
     }
   };
 
+  const getInitials = (name) => {
+    if (!name) return "?";
+    return name.trim().split(/\s+/).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
+  };
+
+  const formatDate = (dateStr) => {
+    if (!dateStr) return "N/A";
+    return new Date(dateStr).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+  };
+
   return (
-    <TeacherLayout currentScreen="teacherallclasses" onNavigate={onNavigate}>
-      <div className="treq-scroll-wrapper">
-        <h2 className="tpr-title" style={{textAlign: 'center', margin: '15px 0'}}>My Scheduled Classes</h2>
-
-        {loading ? (
-          <p className="tpr-value" style={{textAlign: 'center'}}>Loading classes...</p>
-        ) : classes.length === 0 ? (
-          <p className="tpr-value" style={{textAlign: 'center'}}>No scheduled classes found.</p>
-        ) : (
-          classes.map((cls, index) => (
-            <div className="ttc-card" key={cls.request_id || index}>
-              <p className="ttc-time">
-                {cls.class_date ? new Date(cls.class_date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : "N/A"} | {cls.time || "No Time Set"}
-              </p>
-              <p className="ttc-detail">Student: {cls.student_name}</p>
-              <p className="ttc-detail">Subject: {cls.course_name}</p>
-              {cls.request_type && <p className="ttc-detail">Type: {cls.request_type}</p>}
-
-              {processingId === cls.request_id ? (
-                <p className="ttc-detail">Updating...</p>
-              ) : (
-                <div className="ttc-actions">
-                  <button className="ttc-btn" onClick={() => heldClass(cls.request_id)}>Complete</button>
-                  <button className="ttc-btn" style={{backgroundColor: '#e74c3c'}} onClick={() => cancelClass(cls.request_id)}>Cancel</button>
-                  <button className="ttc-btn" onClick={() => handleScheduleProcess(cls.request_id, "Reschedule")}>Reschedule</button>
-                  <button className="ttc-btn" onClick={() => handleScheduleProcess(cls.request_id, "Preschedule")}>Preschedule</button>
-                </div>
-              )}
-            </div>
-          ))
+    <TeacherLayout currentScreen="teacher-allclasses" onNavigate={onNavigate}>
+      <div className="tdc-header">
+        <div>
+          <h2 className="tdc-title">My Scheduled Classes</h2>
+          <p className="tdc-subtitle">All your accepted classes</p>
+        </div>
+        {!loading && (
+          <span className="tdc-count">
+            {classes.length} {classes.length === 1 ? "class" : "classes"}
+          </span>
         )}
       </div>
+
+      {loading ? (
+        <div className="tdc-empty">
+          <IoCalendarOutline />
+          <p>Loading classes...</p>
+        </div>
+      ) : classes.length === 0 ? (
+        <div className="tdc-empty">
+          <IoCalendarOutline />
+          <p>No scheduled classes found.</p>
+        </div>
+      ) : (
+        <div className="tdc-table-wrap">
+          <table className="tdc-table">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Time</th>
+                <th className="tdc-col-left">Student</th>
+                <th>Subject</th>
+                <th>Class Type</th>
+                <th className="tdc-th-actions">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {classes.map((cls, index) => (
+                <tr key={cls.request_id || index}>
+                  <td className="tdc-nowrap">
+                    <div className="tdc-strong">{formatDate(cls.class_date)}</div>
+                    <div className="tas2-muted">{cls.day}</div>
+                  </td>
+                  <td className="tdc-nowrap">
+                    <span className="tdc-time"><IoTimeOutline /> {cls.time || "No Time Set"}</span>
+                  </td>
+                  <td className="tdc-col-left">
+                    <div className="tdc-student">
+                      <div className="tdc-avatar">{getInitials(cls.student_name)}</div>
+                      <span className="tdc-name">{cls.student_name}</span>
+                    </div>
+                  </td>
+                  <td className="tdc-strong">{cls.course_name || "N/A"}</td>
+                  <td><span className="tdc-type">{cls.request_type || "N/A"}</span></td>
+                  <td className="tdc-nowrap">
+                    {processingId === cls.request_id ? (
+                      <p className="tdc-updating">Updating...</p>
+                    ) : (
+                      <div className="tdc-actions">
+                        <button className="tdc-btn tdc-btn-primary" onClick={() => heldClass(cls.request_id)}>
+                          <IoCheckmarkCircle /> Complete
+                        </button>
+                        <button className="tdc-btn tdc-btn-outline" onClick={() => startSchedule(cls.request_id, "Preschedule")}>
+                          <IoPlaySkipBack /> Pre-Schedule
+                        </button>
+                        <button className="tdc-btn tdc-btn-outline" onClick={() => startSchedule(cls.request_id, "Reschedule")}>
+                          <IoRepeat /> Re-Schedule
+                        </button>
+                        <button className="tdc-btn tdc-btn-danger" onClick={() => cancelClass(cls.request_id)}>
+                          <IoCloseCircle /> Cancel
+                        </button>
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       {showSlotModal && (
         <div className="custom-modal-overlay" onClick={() => !submittingSlot && setShowSlotModal(false)}>
           <div className="custom-modal" onClick={(e) => e.stopPropagation()}>
             <h3 className="scl-modal-title">Select Available Slot</h3>
             <p className="scl-modal-subtitle">
-              Choose a manual fallback slot to request a {actionType.toLowerCase()}.
+              Choose a new slot to request a {actionType.toLowerCase()}.
             </p>
 
             {availableSlots.length > 0 ? (
@@ -192,7 +224,7 @@ function TeacherAllClasses({ onNavigate }) {
                     className={`scl-slot-item ${selectedSlot === slot ? "scl-slot-selected" : ""}`}
                     onClick={() => setSelectedSlot(slot)}
                   >
-                    {slot.day} — {slot.time}
+                    {slot.day} — {String(slot.classDate || "").slice(0, 10)} — {slot.time}
                   </div>
                 ))}
               </div>
@@ -200,16 +232,9 @@ function TeacherAllClasses({ onNavigate }) {
               <p className="scl-no-slots">No alternative slots available.</p>
             )}
 
-            <label className="td-modal-label">Select New Date</label>
-            <input
-              type="date"
-              className="td-modal-input"
-              value={selectedDate}
-              onChange={(e) => setSelectedDate(e.target.value)}
-            />
 
             <div className="td-modal-actions">
-              <button className="td-save-btn" onClick={submitManualSlot} disabled={submittingSlot}>
+              <button className="td-save-btn" onClick={submitSlot} disabled={submittingSlot}>
                 {submittingSlot ? "Sending..." : "Confirm"}
               </button>
               <button className="td-cancel-btn" onClick={() => setShowSlotModal(false)} disabled={submittingSlot}>
@@ -218,6 +243,14 @@ function TeacherAllClasses({ onNavigate }) {
             </div>
           </div>
         </div>
+      )}
+      {/* [TASK-11: Class attendance] Topic + Present/Absent window */}
+      {reportRequestId && (
+        <ClassReportModal
+          requestId={reportRequestId}
+          onClose={() => setReportRequestId(null)}
+          onSaved={() => { setReportRequestId(null); fetchAllClasses(); }}
+        />
       )}
     </TeacherLayout>
   );

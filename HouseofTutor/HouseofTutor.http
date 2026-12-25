@@ -1,6 +1,2 @@
 @HouseofTutor_HostAddress = http://localhost:5017
 
-GET {{HouseofTutor_HostAddress}}/weatherforecast/
-Accept: application/json
-
-###

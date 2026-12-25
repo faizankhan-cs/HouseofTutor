@@ -1,9 +1,10 @@
-﻿using HouseofTutor.Models;
+using HouseofTutor.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using System.Collections.Generic;
+using System.Security.Claims;
 
 namespace HouseofTutorAPI.Controllers
 {
@@ -624,8 +625,37 @@ namespace HouseofTutorAPI.Controllers
                     {
                         id = c.CourseId,
                         courseTitle = c.CourseTitle,
-                        AdminSetMinHourlyRate = c.AdminSetMinHourlyRate,
-                        AdminSetMaxHourlyRate = c.AdminSetMaxHourlyRate
+
+                        minRate = c.AdminSetMinHourlyRate,
+                        maxRate = c.AdminSetMaxHourlyRate,
+                        visitingMinRate = c.VisitingAdminSetMinHourlyRate, // [FRIEND-B3]
+                        visitingMaxRate = c.VisitingAdminSetMaxHourlyRate,
+                        nonVisitingMinRate = c.NonVisitingAdminSetMinHourlyRate,
+                        nonVisitingMaxRate = c.NonVisitingAdminSetMaxHourlyRate,
+
+                        // Admin course duration
+                        standardDurationWeeks = c.StandardDurationWeeks,
+
+                        // Admin classes per week
+                        standardClassesPerWeek = c.StandardClassesPerWeek,
+                        isProgramming = c.IsProgramming, // [FRIEND-B1]
+                        hasLabComponent = c.HasLabComponent, // [FRIEND-B1]
+
+                        // Automatically calculated total classes
+                        totalStandardClasses =
+                            c.StandardDurationWeeks * c.StandardClassesPerWeek,
+
+                        courseCodes = db.CourseCodes
+                            .Where(cc => cc.CourseId == c.CourseId)
+                            .Select(cc => new
+                            {
+                                courseCodeId = cc.CourseCodeId,
+                                institute = cc.Institute,
+                                courseCode = cc.CourseCode1,
+                                program = cc.Program,
+                                description = cc.Description
+                            })
+                            .ToList()
                     })
                     .ToListAsync();
 
@@ -636,114 +666,386 @@ namespace HouseofTutorAPI.Controllers
                 return StatusCode(500, new
                 {
                     message = "Error loading subjects",
-                    error = ex.Message
+                    error = ex.InnerException?.Message ?? ex.Message
                 });
             }
         }
 
-
-        [HttpPost("add-subject")]//Add Course in Course table also min max rate in course
+        [HttpPost("add-subject")]
         public async Task<IActionResult> AddSubject([FromBody] AddSubjectDTO dto)
         {
             try
             {
-                // Validate request
-                if (dto == null || string.IsNullOrWhiteSpace(dto.CourseTitle))
+                if (dto == null)
                 {
                     return BadRequest(new
                     {
-                        message = "Course title is required"
+                        message = "Invalid request."
                     });
                 }
 
-                // Validate Min Rate
-                if (!dto.MinRate.HasValue)
+                if (string.IsNullOrWhiteSpace(dto.CourseTitle))
                 {
                     return BadRequest(new
                     {
-                        message = "Minimum rate is required"
+                        message = "Course title is required."
                     });
                 }
 
-                // Validate Max Rate
-                if (!dto.MaxRate.HasValue)
+                if (string.IsNullOrWhiteSpace(dto.Institute))
                 {
                     return BadRequest(new
                     {
-                        message = "Maximum rate is required"
+                        message = "Institute name is required."
                     });
                 }
 
-                // Validate rates
-                if (dto.MinRate.Value < 0 || dto.MaxRate.Value < 0)
+                if (string.IsNullOrWhiteSpace(dto.CourseCode))
                 {
                     return BadRequest(new
                     {
-                        message = "Rates cannot be negative"
+                        message = "Course code is required."
                     });
                 }
 
-                // Validate Min <= Max
-                if (dto.MinRate.Value > dto.MaxRate.Value)
+                // Validate Admin course duration
+                if (dto.StandardDurationWeeks <= 0)
                 {
                     return BadRequest(new
                     {
-                        message = "Minimum rate cannot be greater than maximum rate"
+                        message = "Course duration must be greater than zero."
                     });
                 }
 
-                // Clean course title
+                // Validate weekly classes
+                if (dto.StandardClassesPerWeek <= 0)
+                {
+                    return BadRequest(new
+                    {
+                        message = "Classes per week must be greater than zero."
+                    });
+                }
+
                 string courseTitle = dto.CourseTitle.Trim();
 
-                // Check if course already exists
-                var existingCourse = await db.Courses
+                string institute = dto.Institute.Trim();
+
+                string courseCode = dto.CourseCode.Trim().ToUpper();
+
+                string program = string.IsNullOrWhiteSpace(dto.Program)
+                    ? null
+                    : dto.Program.Trim();
+
+                string description = string.IsNullOrWhiteSpace(dto.Description)
+                    ? null
+                    : dto.Description.Trim();
+
+                // Check duplicate university course code
+                var existingCourseCode = await db.CourseCodes
+                    .FirstOrDefaultAsync(c =>
+                        c.Institute.ToLower() == institute.ToLower() &&
+                        c.CourseCode1.ToLower() == courseCode.ToLower() &&
+                        (
+                            (c.Program == null && program == null) ||
+                            (
+                                c.Program != null &&
+                                program != null &&
+                                c.Program.ToLower() == program.ToLower()
+                            )
+                        ));
+
+                if (existingCourseCode != null)
+                {
+                    return BadRequest(new
+                    {
+                        message = "This course code already exists for this institute and program."
+                    });
+                }
+
+                // Check common course
+                var course = await db.Courses
                     .FirstOrDefaultAsync(c =>
                         c.CourseTitle.ToLower() == courseTitle.ToLower());
 
-                if (existingCourse != null)
+                bool courseCreated = false;
+
+                // Create new common course
+                if (course == null)
                 {
-                    return BadRequest(new
+                    if (!dto.MinRate.HasValue ||
+                        !dto.MaxRate.HasValue)
                     {
-                        message = "This course already exists"
-                    });
+                        return BadRequest(new
+                        {
+                            message = "Minimum and maximum rates are required for a new course."
+                        });
+                    }
+
+                    if (dto.MinRate.Value < 0 ||
+                        dto.MaxRate.Value < 0)
+                    {
+                        return BadRequest(new
+                        {
+                            message = "Rates cannot be negative."
+                        });
+                    }
+
+                    if (dto.MinRate.Value > dto.MaxRate.Value)
+                    {
+                        return BadRequest(new
+                        {
+                            message = "Minimum rate cannot be greater than maximum rate."
+                        });
+                    }
+
+                    // [FRIEND-B3]
+                    var feeError = HouseofTutor.Services.FeeRangeHelper.ValidateFeeRanges(dto.MinRate, dto.MaxRate,
+                        dto.VisitingMinRate, dto.VisitingMaxRate, dto.NonVisitingMinRate, dto.NonVisitingMaxRate);
+                    if (feeError != null) return BadRequest(new { message = feeError });
+
+                    course = new Course
+                    {
+                        VisitingAdminSetMinHourlyRate = dto.VisitingMinRate ?? dto.MinRate, // [FRIEND-B3]
+                        VisitingAdminSetMaxHourlyRate = dto.VisitingMaxRate ?? dto.MaxRate,
+                        NonVisitingAdminSetMinHourlyRate = dto.NonVisitingMinRate ?? dto.MinRate,
+                        NonVisitingAdminSetMaxHourlyRate = dto.NonVisitingMaxRate ?? dto.MaxRate,
+                        CourseTitle = courseTitle,
+
+                        AdminSetMinHourlyRate = dto.MinRate.Value,
+
+                        AdminSetMaxHourlyRate = dto.MaxRate.Value,
+
+                        // NEW ADMIN SETTINGS
+                        StandardDurationWeeks = dto.StandardDurationWeeks,
+
+                        StandardClassesPerWeek = dto.StandardClassesPerWeek,
+                        IsProgramming = dto.IsProgramming ?? false, // [FRIEND-B1]
+                        HasLabComponent = dto.HasLabComponent ?? false // [FRIEND-B1]
+                    };
+
+                    db.Courses.Add(course);
+
+                    await db.SaveChangesAsync();
+
+                    courseCreated = true;
+                }
+                else
+                {
+                    // Update the common course's standard plan.
+                    // Existing student plans remain unchanged because
+                    // their duration is saved separately in RequestCoursePlan.
+
+                    course.StandardDurationWeeks =
+                        dto.StandardDurationWeeks;
+
+                    course.StandardClassesPerWeek =
+                        dto.StandardClassesPerWeek;
+
+                    course.IsProgramming = dto.IsProgramming ?? course.IsProgramming; // [FRIEND-B1]
+                    course.HasLabComponent = dto.HasLabComponent ?? course.HasLabComponent; // [FRIEND-B1]
+
+                    await db.SaveChangesAsync();
                 }
 
-                // Create Course
-                // Min and Max rates are now stored directly
-                // in the Course table
-                var course = new Course
+                // Add university-specific course code
+                var courseCodeRecord = new CourseCode
                 {
-                    CourseTitle = courseTitle,
-                    AdminSetMinHourlyRate = dto.MinRate.Value,
-                    AdminSetMaxHourlyRate = dto.MaxRate.Value
+                    CourseId = course.CourseId,
+
+                    Institute = institute,
+
+                    CourseCode1 = courseCode,
+
+                    Program = program,
+
+                    Description = description
                 };
 
-                // Add Course
-                db.Courses.Add(course);
+                db.CourseCodes.Add(courseCodeRecord);
 
-                // Save everything
                 await db.SaveChangesAsync();
 
-                // Return response
+                int totalClasses =
+                    dto.StandardDurationWeeks * dto.StandardClassesPerWeek;
+
                 return Ok(new
                 {
-                    message = "Subject added successfully",
+                    success = true,
+
+                    message = "Course added successfully.",
+
+                    courseCreated = courseCreated,
+
                     courseId = course.CourseId,
+
                     courseTitle = course.CourseTitle,
+
                     minRate = course.AdminSetMinHourlyRate,
-                    maxRate = course.AdminSetMaxHourlyRate
+
+                    maxRate = course.AdminSetMaxHourlyRate,
+
+                    standardDurationWeeks = course.StandardDurationWeeks,
+
+                    standardClassesPerWeek = course.StandardClassesPerWeek,
+
+                    totalStandardClasses = totalClasses,
+
+                    courseCodeId = courseCodeRecord.CourseCodeId,
+
+                    institute = courseCodeRecord.Institute,
+
+                    courseCode = courseCodeRecord.CourseCode1,
+
+                    program = courseCodeRecord.Program,
+
+                    description = courseCodeRecord.Description
                 });
             }
             catch (Exception ex)
             {
                 return StatusCode(500, new
                 {
-                    message = "Error adding subject",
+                    message = "Error adding course.",
+
                     error = ex.InnerException?.Message ?? ex.Message
                 });
             }
         }
 
+
+        // [TASK-11: Course topics] START
+        // Topics (e.g. T1, T2, T3) the admin defines for a course. Tutors pick them when marking attendance.
+
+        // GET api/Admin/course-topics/{courseId}
+        [Authorize]
+        [HttpGet("course-topics/{courseId}")]
+        public async Task<IActionResult> GetCourseTopics(int courseId)
+        {
+            try
+            {
+                if (!await db.Courses.AnyAsync(c => c.CourseId == courseId))
+                    return NotFound(new { message = "Subject not found" });
+
+                var topics = await db.CourseTopics.AsNoTracking()
+                    .Where(t => t.CourseId == courseId && t.IsActive)
+                    .OrderBy(t => t.SortOrder).ThenBy(t => t.TopicId)
+                    .Select(t => new { topicId = t.TopicId, title = t.Title })
+                    .ToListAsync();
+
+                return Ok(new { success = true, topics });
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, new { message = "Error loading topics", error = ex.Message });
+            }
+        }
+
+        // POST api/Admin/add-course-topic   body: { courseId, title }
+        [Authorize]
+        [HttpPost("add-course-topic")]
+        public async Task<IActionResult> AddCourseTopic([FromBody] CourseTopicDto dto)
+        {
+            try
+            {
+                var title = (dto?.Title ?? "").Trim();
+                if (dto == null || title.Length == 0)
+                    return BadRequest(new { message = "Topic title is required." });
+                if (title.Length > 150)
+                    return BadRequest(new { message = "Topic title must be 150 characters or fewer." });
+                if (!await db.Courses.AnyAsync(c => c.CourseId == dto.CourseId))
+                    return NotFound(new { message = "Subject not found" });
+                // [MESAM] adding the name of a switched-off topic switches it on again
+                var old = await db.CourseTopics.FirstOrDefaultAsync(t => t.CourseId == dto.CourseId && t.Title == title && !t.IsActive);
+                if (old != null)
+                {
+                    old.IsActive = true;
+                    await db.SaveChangesAsync();
+                    return Ok(new { success = true, message = "Topic added" });
+                }
+
+                if (await db.CourseTopics.AnyAsync(t => t.CourseId == dto.CourseId && t.Title == title))
+                    return BadRequest(new { message = "This topic already exists for the subject." });
+
+                int next = (await db.CourseTopics.Where(t => t.CourseId == dto.CourseId).MaxAsync(t => (int?)t.SortOrder) ?? 0) + 1;
+                var topic = new CourseTopic { CourseId = dto.CourseId, Title = title, SortOrder = next, CreatedDate = DateTime.Now };
+                db.CourseTopics.Add(topic);
+                await db.SaveChangesAsync();
+
+                return Ok(new { success = true, message = "Topic added", topicId = topic.TopicId });
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, new { message = "Error adding topic", error = ex.InnerException?.Message ?? ex.Message });
+            }
+        }
+
+        // PUT api/Admin/update-course-topic/{topicId}   body: { title }
+        // Old attendance keeps the text that was saved, so renaming never changes past records.
+        [Authorize]
+        [HttpPut("update-course-topic/{topicId}")]
+        public async Task<IActionResult> UpdateCourseTopic(int topicId, [FromBody] CourseTopicDto dto)
+        {
+            try
+            {
+                var title = (dto?.Title ?? "").Trim();
+                if (dto == null || title.Length == 0)
+                    return BadRequest(new { message = "Topic title is required." });
+                if (title.Length > 150)
+                    return BadRequest(new { message = "Topic title must be 150 characters or fewer." });
+
+                var topic = await db.CourseTopics.FirstOrDefaultAsync(t => t.TopicId == topicId);
+                if (topic == null)
+                    return NotFound(new { message = "Topic not found" });
+                if (await db.CourseTopics.AnyAsync(t => t.CourseId == topic.CourseId && t.Title == title && t.TopicId != topicId))
+                    return BadRequest(new { message = "This topic already exists for the subject." });
+
+                topic.Title = title;
+                await db.SaveChangesAsync();
+                return Ok(new { success = true, message = "Topic updated" });
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, new { message = "Error updating topic", error = ex.InnerException?.Message ?? ex.Message });
+            }
+        }
+
+        // DELETE api/Admin/delete-course-topic/{topicId}
+        [Authorize]
+        [HttpDelete("delete-course-topic/{topicId}")]
+        public async Task<IActionResult> DeleteCourseTopic(int topicId)
+        {
+            try
+            {
+                var topic = await db.CourseTopics.FirstOrDefaultAsync(t => t.TopicId == topicId);
+                if (topic == null)
+                    return NotFound(new { message = "Topic not found" });
+
+                // [MESAM] a topic that assessments or class records use is only switched off
+                var courseId = topic.CourseId;
+                var texts = await (
+                    from r in db.Requests
+                    where r.CourseId == courseId && r.TopicCovered != null
+                    select r.TopicCovered).ToListAsync();
+                texts.AddRange(await (
+                    from a in db.StudyGroupAttendances
+                    join g in db.StudyGroups on a.StudyGroupId equals g.StudyGroupId
+                    where g.CourseId == courseId
+                    select a.Topic).ToListAsync());
+                var used = await db.AssessmentTopics.AnyAsync(t => t.TopicId == topicId) ||
+                           texts.Any(x => x!.Split(',').Any(p => p.Trim() == topic.Title));
+                if (used)
+                    topic.IsActive = false;
+                else
+                    db.CourseTopics.Remove(topic);
+                await db.SaveChangesAsync();
+                return Ok(new { success = true, message = used ? "This topic is part of class records, so it was switched off instead of deleted." : "Topic deleted" });
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, new { message = "Error deleting topic", error = ex.InnerException?.Message ?? ex.Message });
+            }
+        }
+        // [TASK-11] END
 
         [HttpDelete("delete-subject/{id}")]
         public async Task<IActionResult> DeleteSubject(int id)
@@ -761,6 +1063,24 @@ namespace HouseofTutorAPI.Controllers
                         message = "Subject not found"
                     });
                 }
+
+                // A subject that tutors or requests already use must not be deleted.
+                if (await db.TutorCourses.AnyAsync(x => x.CourseId == id) ||
+                    await db.Requests.AnyAsync(x => x.CourseId == id))
+                {
+                    return BadRequest(new
+                    {
+                        message = "Subject is in use and cannot be deleted."
+                    });
+                }
+
+                // [TASK-11: Course topics] topics of the subject go with it
+                db.CourseTopics.RemoveRange(
+                    db.CourseTopics.Where(t => t.CourseId == id));
+
+                // Course codes created by add-subject reference the course.
+                db.CourseCodes.RemoveRange(
+                    db.CourseCodes.Where(c => c.CourseId == id));
 
                 db.Courses.Remove(subject);
 
@@ -1072,12 +1392,393 @@ namespace HouseofTutorAPI.Controllers
                 });
             }
         }
+
+        [Authorize]
+        [HttpPost("add-lt-room")]
+        public async Task<IActionResult> AddLTRoom([FromBody] AddLTRoomRequest model)
+        {
+            try
+            {
+                // ============================================================
+                // STEP 1: VERIFY ADMIN
+                // ============================================================
+
+                var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+                if (string.IsNullOrEmpty(userIdClaim))
+                {
+                    return Unauthorized(new
+                    {
+                        message = "User ID not found."
+                    });
+                }
+
+                if (!int.TryParse(userIdClaim, out int userId))
+                {
+                    return Unauthorized(new
+                    {
+                        message = "Invalid User ID."
+                    });
+                }
+
+                var admin = await db.Users
+                    .FirstOrDefaultAsync(u =>
+                        u.UserId == userId &&
+                        u.Role == "Admin");
+
+                if (admin == null)
+                {
+                    return Unauthorized(new
+                    {
+                        message = "Only Admin can add LT Room."
+                    });
+                }
+
+
+                // ============================================================
+                // STEP 2: VALIDATE ROOM DATA
+                // ============================================================
+
+                if (model == null)
+                {
+                    return BadRequest(new
+                    {
+                        message = "Room data is required."
+                    });
+                }
+
+                if (string.IsNullOrWhiteSpace(model.RoomName))
+                {
+                    return BadRequest(new
+                    {
+                        message = "Room name is required."
+                    });
+                }
+
+                if (model.Capacity <= 0)
+                {
+                    return BadRequest(new
+                    {
+                        message = "Capacity must be greater than 0."
+                    });
+                }
+
+
+                // ============================================================
+                // STEP 3: CHECK DUPLICATE ROOM NAME
+                // ============================================================
+
+                var existingRoom = await db.LtRooms
+                    .FirstOrDefaultAsync(r =>
+                        r.RoomName.ToLower() ==
+                        model.RoomName.Trim().ToLower());
+
+                if (existingRoom != null)
+                {
+                    return BadRequest(new
+                    {
+                        message = "An LT Room with this name already exists."
+                    });
+                }
+
+
+                // ============================================================
+                // STEP 4: VALIDATE SCHEDULES
+                // ============================================================
+
+                if (model.Schedules == null ||
+                    model.Schedules.Count == 0)
+                {
+                    return BadRequest(new
+                    {
+                        message = "At least one schedule is required."
+                    });
+                }
+
+                string[] validDays =
+                {
+                    "Monday",
+                    "Tuesday",
+                    "Wednesday",
+                    "Thursday",
+                    "Friday",
+                    "Saturday",
+                    "Sunday"
+                };
+
+                foreach (var schedule in model.Schedules)
+                {
+                    if (string.IsNullOrWhiteSpace(schedule.Day))
+                    {
+                        return BadRequest(new
+                        {
+                            message = "Schedule day is required."
+                        });
+                    }
+
+                    if (!validDays.Contains(
+                        schedule.Day.Trim(),
+                        StringComparer.OrdinalIgnoreCase))
+                    {
+                        return BadRequest(new
+                        {
+                            message =
+                                $"Invalid day: {schedule.Day}. " +
+                                "Use Monday, Tuesday, Wednesday, Thursday, Friday, Saturday or Sunday."
+                        });
+                    }
+
+                    if (string.IsNullOrWhiteSpace(schedule.Time))
+                    {
+                        return BadRequest(new
+                        {
+                            message = $"Time is required for {schedule.Day}."
+                        });
+                    }
+
+                    if (schedule.StartDate.HasValue &&
+                        schedule.EndDate.HasValue &&
+                        schedule.StartDate.Value >
+                        schedule.EndDate.Value)
+                    {
+                        return BadRequest(new
+                        {
+                            message =
+                                $"Start date cannot be greater than end date for {schedule.Day}."
+                        });
+                    }
+                }
+
+
+                // ============================================================
+                // STEP 5: CREATE LT ROOM
+                // ============================================================
+
+                var room = new LtRoom
+                {
+                    RoomName = model.RoomName.Trim(),
+                    Capacity = model.Capacity,
+                    Status = "Active",
+                    CreatedDate = DateTime.Now
+                };
+
+                db.LtRooms.Add(room);
+
+                await db.SaveChangesAsync();
+
+
+                // ============================================================
+                // STEP 6: CREATE LT ROOM SCHEDULES
+                // ============================================================
+
+                var schedules = new List<LtRoomSchedule>();
+
+                foreach (var schedule in model.Schedules)
+                {
+                    var roomSchedule = new LtRoomSchedule
+                    {
+                        LtRoomId = room.LtRoomId,
+
+                        Day = schedule.Day.Trim(),
+
+                        Time = schedule.Time.Trim(),
+
+                        StartDate = schedule.StartDate.HasValue
+                            ? schedule.StartDate.Value
+                            : null,
+
+                        EndDate = schedule.EndDate.HasValue
+                            ? schedule.EndDate.Value
+                            : null,
+
+                        Status = "Available",
+
+                        CreatedDate = DateTime.Now
+                    };
+
+                    schedules.Add(roomSchedule);
+                }
+
+                db.LtRoomSchedules.AddRange(schedules);
+
+                await db.SaveChangesAsync();
+
+
+                // ============================================================
+                // STEP 7: RETURN CREATED ROOM + SCHEDULE
+                // ============================================================
+
+                return Ok(new
+                {
+                    message = "LT Room and schedule added successfully.",
+
+                    room = new
+                    {
+                        room.LtRoomId,
+                        room.RoomName,
+                        room.Capacity,
+                        room.Status,
+                        room.CreatedDate
+                    },
+
+                    schedules = schedules.Select(s => new
+                    {
+                        s.LtScheduleId,
+                        s.LtRoomId,
+                        s.Day,
+                        s.Time,
+                        s.StartDate,
+                        s.EndDate,
+                        s.Status,
+                        s.CreatedDate
+                    }).ToList()
+                });
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, new
+                {
+                    message = "An error occurred while adding LT Room.",
+                    error = ex.Message
+                });
+            }
+        }
+
+        [Authorize]
+        [HttpGet("get-lt-rooms")]
+        public async Task<IActionResult> GetLTRooms()
+        {
+            try
+            {
+                // ============================================================
+                // STEP 1: VERIFY ADMIN
+                // ============================================================
+
+                var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+                if (string.IsNullOrEmpty(userIdClaim))
+                {
+                    return Unauthorized(new
+                    {
+                        message = "User ID not found."
+                    });
+                }
+
+                if (!int.TryParse(userIdClaim, out int userId))
+                {
+                    return Unauthorized(new
+                    {
+                        message = "Invalid User ID."
+                    });
+                }
+
+                var admin = await db.Users
+                    .FirstOrDefaultAsync(u =>
+                        u.UserId == userId &&
+                        u.Role == "Admin");
+
+                if (admin == null)
+                {
+                    return Unauthorized(new
+                    {
+                        message = "Only Admin can view LT Rooms."
+                    });
+                }
+
+
+                // ============================================================
+                // STEP 2: GET ALL LT ROOMS
+                // ============================================================
+
+                var rooms = await db.LtRooms
+                    .OrderBy(r => r.RoomName)
+                    .Select(r => new
+                    {
+                        r.LtRoomId,
+                        r.RoomName,
+                        r.Capacity,
+                        r.Status,
+                        r.CreatedDate,
+
+                        // ====================================================
+                        // GET ROOM SCHEDULES
+                        // ====================================================
+
+                        schedules = db.LtRoomSchedules
+                            .Where(s => s.LtRoomId == r.LtRoomId)
+                            .OrderBy(s => s.Day)
+                            .ThenBy(s => s.Time)
+                            .Select(s => new
+                            {
+                                s.LtScheduleId,
+                                s.LtRoomId,
+                                s.Day,
+                                s.Time,
+                                s.StartDate,
+                                s.EndDate,
+                                s.Status,
+                                s.CreatedDate
+                            })
+                            .ToList()
+                    })
+                    .ToListAsync();
+
+
+                // ============================================================
+                // STEP 3: RETURN RESPONSE
+                // ============================================================
+
+                return Ok(new
+                {
+                    message = "LT Rooms retrieved successfully.",
+
+                    totalRooms = rooms.Count,
+
+                    rooms = rooms
+                });
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, new
+                {
+                    message = "An error occurred while retrieving LT Rooms.",
+                    error = ex.Message
+                });
+            }
+        }
     }
     public class AddSubjectDTO
     {
         public string CourseTitle { get; set; }
+
+        public string Institute { get; set; }
+
+        public string CourseCode { get; set; }
+
+        public string? Program { get; set; }
+
+        public string? Description { get; set; }
+
         public decimal? MinRate { get; set; }
+
         public decimal? MaxRate { get; set; }
+
+        // [FRIEND-B3] separate ranges; when left out they follow MinRate / MaxRate
+        public decimal? VisitingMinRate { get; set; }
+        public decimal? VisitingMaxRate { get; set; }
+        public decimal? NonVisitingMinRate { get; set; }
+        public decimal? NonVisitingMaxRate { get; set; }
+
+        // NEW: Admin course duration
+        public int StandardDurationWeeks { get; set; }
+
+        // NEW: Admin weekly classes
+        public int StandardClassesPerWeek { get; set; }
+
+        // [FRIEND-B1] optional, so older clients keep working
+        public bool? IsProgramming { get; set; }
+
+        public bool? HasLabComponent { get; set; }
     }
 
     public class UpdateStudentStatusDTO
@@ -1138,4 +1839,27 @@ namespace HouseofTutorAPI.Controllers
         public decimal MinHourlyRate { get; set; }
         public decimal MaxHourlyRate { get; set; }
     }
+
+    public class AddLTRoomRequest
+    {
+        public string RoomName { get; set; }
+        public int Capacity { get; set; }
+        public List<LT_RoomScheduleRequest> Schedules { get; set; }
+    }
+
+    public class LT_RoomScheduleRequest
+    {
+        public string Day { get; set; }
+        public string Time { get; set; }
+        public DateOnly? StartDate { get; set; }
+        public DateOnly? EndDate { get; set; }
+    }
+
+    // [TASK-11: Course topics] request body of add-course-topic / update-course-topic
+    public class CourseTopicDto
+    {
+        public int CourseId { get; set; }
+        public string? Title { get; set; }
+    }
+
 }

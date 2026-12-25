@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from "react";
 import axios from "axios";
-import "../../App.css";
 import StudentLayout from "../../components/StudentLayout";
 import { API_STUDENT } from "../../assets/config";
+import { confirmDialog } from "../../components/notifier";
 
 const timeSlots = [
   "8:00-9:00 am", "9:00-10:00 am", "10:00-11:00 am", "11:00-12:00 am",
@@ -114,13 +114,13 @@ function StudentDashboard({ onNavigate }) {
     );
   };
 
-  const handleCellClick = (row, col) => {
+  const handleCellClick = async (row, col) => {
     const cellType = grid[row][col];
     const isOn = cellType !== null;
     const wasSaved = savedGrid[row][col] !== null;
 
     if (isOn && wasSaved) {
-      if (!window.confirm("This slot is already saved. Remove it from your schedule?")) {
+      if (!(await confirmDialog("This slot is already saved. Remove it from your schedule?"))) {
         return;
       }
     }
@@ -203,17 +203,18 @@ function StudentDashboard({ onNavigate }) {
         payload,
         { headers: { Authorization: `Bearer ${token}` } }
       );
-      alert(response.data.message);
+      alert(response.data?.message || "Saved successfully.");
       fetchSchedule();
     } catch (error) {
-      alert("Failed to save schedule");
+      const data = error.response?.data;
+      alert((typeof data === "string" ? data : data?.message) || "Failed to save schedule");
     } finally {
       setLoading(false);
     }
   };
 
-  const handleCancel = () => {
-    if (window.confirm("Reset your current selections back to what's saved?")) {
+  const handleCancel = async () => {
+    if (await confirmDialog("Reset your current selections back to what's saved?")) {
       fetchSchedule();
     }
   };
@@ -224,6 +225,7 @@ function StudentDashboard({ onNavigate }) {
 
       <h2 className="td-heading">Select Your Availability</h2>
 
+      {/* Specific time / Full time toggle hidden for now
       <div className="td-toggle-group">
         <button
           className={`td-toggle-btn ${mode === "specific" ? "td-toggle-active" : ""}`}
@@ -256,6 +258,12 @@ function StudentDashboard({ onNavigate }) {
           )}
         </div>
       )}
+      */}
+      <div className="td-legend">
+        <span className="td-legend-item">
+          <span className="td-legend-dot td-legend-green"></span> Available
+        </span>
+      </div>
 
       {fetching ? (
         <p style={{ textAlign: "center" }}>Loading your schedule...</p>

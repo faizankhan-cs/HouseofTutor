@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from "react";
 import axios from "axios";
-import "../../App.css";
 import TeacherLayout from "../../components/TeacherLayout";
 import { API_TUTOR } from "../../assets/config";
+import { confirmDialog } from "../../components/notifier";
 
 const timeSlots = [
   "8:00-9:00 am", "9:00-10:00 am", "10:00-11:00 am", "11:00-12:00 am",
@@ -25,7 +25,7 @@ const formatDate = (isoDate) => {
 };
 
 function TeacherDashboard({ onNavigate }) {
-  const [mode, setMode] = useState("specific"); // "specific" | "full"
+  const [mode, setMode] = useState("full"); // "specific" | "full" — specific-time toggle is hidden for now
   const [schedule, setSchedule] = useState(emptySchedule());
   const [fetching, setFetching] = useState(true);
   const [loading, setLoading] = useState(false);
@@ -176,7 +176,7 @@ function TeacherDashboard({ onNavigate }) {
         { headers: { Authorization: `Bearer ${token}` } }
       );
 
-      alert(response.data.message);
+      alert(response.data?.message || "Saved successfully.");
       fetchSchedule();
     } catch (error) {
       console.error("Error saving schedule:", error);
@@ -186,18 +186,19 @@ function TeacherDashboard({ onNavigate }) {
     }
   };
 
-  const handleCancel = () => {
-    if (window.confirm("Are you sure you want to reset the selection?")) {
+  const handleCancel = async () => {
+    if (await confirmDialog("Are you sure you want to reset the selection?")) {
       fetchSchedule();
     }
   };
 
   return (
-    <TeacherLayout currentScreen="teacherdashboard" onNavigate={onNavigate}>
+    <TeacherLayout currentScreen="tutor-dashboard" onNavigate={onNavigate}>
       <p className="admin-welcome">Welcome : {userName}</p>
 
       <h2 className="td-heading">Select Your Availability</h2>
 
+      {/* Specific time / Full time toggle hidden for now
       <div className="td-toggle-group">
         <button
           className={`td-toggle-btn ${mode === "specific" ? "td-toggle-active" : ""}`}
@@ -224,6 +225,7 @@ function TeacherDashboard({ onNavigate }) {
           </p>
         </div>
       )}
+      */}
       <div className="td-legend">
         <span className="td-legend-item">
           <span className="td-legend-dot td-legend-green"></span> Available

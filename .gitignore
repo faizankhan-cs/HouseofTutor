@@ -361,3 +361,12 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+# [FRIEND-B7] submitted files
+PrivateUploads/
+
+# uploaded user files (documents, payment screenshots) stay on this computer
+HouseofTutor/wwwroot/uploads/
+HouseofTutor/wwwroot/CourseContent/
+HouseofTutor/App_Data/
+**/_backup_*/
+house-of-tutor/dist/

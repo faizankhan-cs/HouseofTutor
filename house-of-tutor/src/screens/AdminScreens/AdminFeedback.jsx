@@ -1,8 +1,26 @@
 import React, { useEffect, useState } from "react";
 import axios from "axios";
-import "../../App.css";
+import {
+  IoChatbubbleEllipsesOutline,
+  IoStarOutline,
+  IoStar,
+  IoThumbsUpOutline,
+  IoPersonOutline,
+  IoTrashOutline,
+  IoPersonCircleOutline,
+} from "react-icons/io5";
 import AdminLayout from "../../components/AdminLayout";
 import { API_ADMIN } from "../../assets/config";
+import { confirmDialog } from "../../components/notifier";
+
+const getInitials = (name) => {
+  if (!name) return "S";
+  const words = name.trim().split(" ");
+  if (words.length >= 2) return `${words[0][0]}${words[1][0]}`.toUpperCase();
+  return name.slice(0, 2).toUpperCase();
+};
+
+const RATING_FILTERS = ["All", "5", "4", "3", "2", "1"];
 
 function AdminFeedback({ onNavigate }) {
   const [feedbacks, setFeedbacks] = useState([]);
@@ -30,7 +48,7 @@ function AdminFeedback({ onNavigate }) {
   };
 
   const deleteFeedback = async (id) => {
-    if (!window.confirm("Delete this feedback permanently?")) return;
+    if (!await confirmDialog("Delete this feedback permanently?")) return;
     try {
       const token = localStorage.getItem("token");
       const response = await axios.delete(`${API_ADMIN}/delete-feedback/${id}`, {
@@ -57,34 +75,57 @@ function AdminFeedback({ onNavigate }) {
     ? (feedbacks.reduce((sum, fb) => sum + (fb.rating || 0), 0) / feedbacks.length).toFixed(1)
     : "0.0";
 
+  const positivePct = feedbacks.length > 0
+    ? Math.round((feedbacks.filter((fb) => (fb.rating || 0) >= 4).length / feedbacks.length) * 100)
+    : 0;
+
   return (
     <AdminLayout currentScreen="adminfeedback" onNavigate={onNavigate}>
 
-      <div className="admin-card">
-        <span className="admin-card-emoji">⭐</span>
-        <div>
-          <p className="admin-card-title">Total Feedback</p>
-          <p className="admin-card-count">{feedbacks.length} (avg {avgRating})</p>
+      <div className="admin-subject-header">
+        <h2 className="admin-subject-title">Feedback Management</h2>
+        <p className="admin-subject-subtitle">Review student ratings and detailed feedback</p>
+      </div>
+
+      <div className="afb-stat-grid">
+        <div className="afb-stat-tile">
+          <span className="afb-stat-icon reviews"><IoChatbubbleEllipsesOutline /></span>
+          <span className="afb-stat-value">{feedbacks.length}</span>
+          <span className="afb-stat-label">Total Reviews</span>
+        </div>
+        <div className="afb-stat-tile">
+          <span className="afb-stat-icon rating"><IoStarOutline /></span>
+          <span className="afb-stat-value">{avgRating}</span>
+          <span className="afb-stat-label">Avg Rating</span>
+        </div>
+        <div className="afb-stat-tile">
+          <span className="afb-stat-icon positive"><IoThumbsUpOutline /></span>
+          <span className="afb-stat-value">{positivePct}%</span>
+          <span className="afb-stat-label">Positive</span>
         </div>
       </div>
 
-      <div className="admin-subject-header">
+      <div className="search-wrapper">
+        <span className="search-icon">🔍</span>
         <input
           type="text"
-          className="td-modal-input"
-          placeholder="Search by student, tutor, or course..."
+          placeholder="Search by student, tutor, or keywords..."
+          className="search-input"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          style={{ marginBottom: "8px" }}
         />
-        <select className="td-modal-input" value={ratingFilter} onChange={(e) => setRatingFilter(e.target.value)}>
-          <option value="All">All Ratings</option>
-          <option value="5">5 Stars</option>
-          <option value="4">4 Stars</option>
-          <option value="3">3 Stars</option>
-          <option value="2">2 Stars</option>
-          <option value="1">1 Star</option>
-        </select>
+      </div>
+
+      <div className="aac-filter-row">
+        {RATING_FILTERS.map((f) => (
+          <button
+            key={f}
+            className={`aac-filter-pill ${ratingFilter === f ? "active" : ""}`}
+            onClick={() => setRatingFilter(f)}
+          >
+            {f === "All" ? "All" : `${f} ★`}
+          </button>
+        ))}
       </div>
 
       {loading ? (
@@ -93,16 +134,37 @@ function AdminFeedback({ onNavigate }) {
         filteredFeedback.map((fb) => (
           <div className="afb-card" key={fb.id}>
             <div className="afb-top">
-              <div className="afb-info">
-                <p className="afb-student">{fb.studentName}</p>
-                <p className="afb-tutor">Tutor: {fb.tutorName} — Course: {fb.courseName}</p>
-                <p className="afb-review">{fb.feedbackText}</p>
+              <div className="afb-identity">
+                <span className="admin-avatar-circle">{getInitials(fb.studentName)}</span>
+                <div className="afb-info">
+                  <p className="afb-student">{fb.studentName}</p>
+                  <span className="afb-tutor">
+                    <IoPersonOutline /> Tutor: {fb.tutorName}
+                  </span>
+                </div>
               </div>
-              <div className="afb-right">
-                <button className="afb-delete-btn" onClick={() => deleteFeedback(fb.id)}>Delete</button>
-                <div className="afb-stars">{"⭐".repeat(fb.rating || 0)}</div>
-                <p className="afb-score">{fb.date} {fb.time}</p>
+              <button className="afb-delete-icon-btn" onClick={() => deleteFeedback(fb.id)}>
+                <IoTrashOutline />
+              </button>
+            </div>
+
+            {fb.feedbackBy && (
+              <span className="afb-by-badge">
+                <IoPersonCircleOutline /> By: {fb.feedbackBy}
+              </span>
+            )}
+
+            <p className="afb-review">{fb.feedbackText}</p>
+
+            <hr className="afb-divider" />
+
+            <div className="afb-bottom-row">
+              <div className="afb-stars">
+                {Array.from({ length: 5 }).map((_, i) =>
+                  i < (fb.rating || 0) ? <IoStar key={i} /> : <IoStarOutline key={i} />
+                )}
               </div>
+              <span className="afb-score-pill">{(fb.rating || 0).toFixed(1)} / 5</span>
             </div>
           </div>
         ))

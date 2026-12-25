@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from "react";
-import "../../App.css";
+import { IoCalendarOutline, IoTimeOutline, IoRepeat, IoPlaySkipBack } from "react-icons/io5";
 import StudentLayout from "../../components/StudentLayout";
 import { API_STUDENT } from "../../assets/config";
+import CancelClassButton from "../../components/CancelClass"; // [FRIEND-B4]
+import CancellationList from "../../components/CancellationList";
 
 function StudentClasses({ onNavigate }) {
   const [classes, setClasses] = useState([]);
@@ -13,12 +15,46 @@ function StudentClasses({ onNavigate }) {
   const [selectedClass, setSelectedClass] = useState(null);
   const [availableSlots, setAvailableSlots] = useState([]);
   const [selectedSlot, setSelectedSlot] = useState(null);
-  const [newDate, setNewDate] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     fetchClasses();
   }, []);
+
+  // [TASK-16: Leave request]
+  const [leaveClass, setLeaveClass] = useState(null);
+  const [reason, setReason] = useState("");
+  const [sendingLeave, setSendingLeave] = useState(false);
+  const [cancelSent, setCancelSent] = useState(0); // [FRIEND-B4] reloads the list
+
+  const canAskLeave = (cls) =>
+    !cls.study_group_id &&
+    String(cls.class_date || "").slice(0, 10) >= new Date().toLocaleDateString("en-CA") &&
+    cls.leave_status !== "Pending" &&
+    cls.leave_status !== "Approved";
+
+  const sendLeave = async () => {
+    try {
+      setSendingLeave(true);
+      const token = localStorage.getItem("token");
+      const response = await fetch(`${API_STUDENT}/request-leave`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ requestId: leaveClass.request_id, reason }),
+      });
+      const data = await response.json();
+      alert(data.message || (response.ok ? "Leave request sent." : "Request failed."));
+      if (response.ok) {
+        setLeaveClass(null);
+        fetchClasses();
+      }
+    } catch (error) {
+      console.error("Leave request error:", error);
+      alert("Something went wrong.");
+    } finally {
+      setSendingLeave(false);
+    }
+  };
 
   const fetchClasses = async () => {
     try {
@@ -47,26 +83,42 @@ function StudentClasses({ onNavigate }) {
 
   const getStatusClass = (status) => {
     const s = (status || "").toLowerCase();
-    if (s.includes("reject") || s.includes("cancel")) return "scl-status scl-status-rejected";
-    if (s.includes("pending")) return "scl-status scl-status-pending";
-    return "scl-status scl-status-accepted";
+    if (s.includes("reject") || s.includes("cancel")) return "tas2-grade tas2-grade-d";
+    if (s.includes("pending")) return "tas2-grade tas2-grade-c";
+    return "tas2-grade tas2-grade-a";
+  };
+
+  const prettyDate = (dateString) => {
+    if (!dateString) return "N/A";
+    return new Date(dateString).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+  };
+
+  const weekday = (dateString) => {
+    if (!dateString) return "";
+    return new Date(dateString).toLocaleDateString("en-US", { weekday: "long" });
+  };
+
+  const getInitials = (name) => {
+    if (!name) return "?";
+    return name.trim().split(/\s+/).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
   };
 
   const openModal = async (cls, type) => {
     setSelectedClass(cls);
     setModalType(type);
     setSelectedSlot(null);
-    setNewDate("");
     setShowModal(true);
 
     // Fetch tutor's available slots for this class
     try {
       const token = localStorage.getItem("token");
-      const res = await fetch(`${API_STUDENT}/available-slots/${cls.request_id}`, {
+      const slotType = type === "reschedule" ? "Reschedule" : "Preschedule";
+      const res = await fetch(`${API_STUDENT}/available-slots/${cls.request_id}/${slotType}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       const data = await res.json();
-      setAvailableSlots(Array.isArray(data) ? data : []);
+      if (!res.ok) alert(data.message || "Failed to fetch available slots.");
+      setAvailableSlots(res.ok && Array.isArray(data.availableSlots) ? data.availableSlots : []);
     } catch (err) {
       console.error("Error fetching slots:", err);
       setAvailableSlots([]);
@@ -75,7 +127,6 @@ function StudentClasses({ onNavigate }) {
 
   const handleSubmit = async () => {
     if (!selectedSlot) return alert("Please select a time slot.");
-    if (!newDate) return alert("Please select a date.");
 
     const token = localStorage.getItem("token");
     const endpoint = modalType === "reschedule"
@@ -94,11 +145,18 @@ function StudentClasses({ onNavigate }) {
           ParentRequestId: selectedClass.request_id,
           Day: selectedSlot.day,
           Time: selectedSlot.time,
-          NewClassDate: newDate,
+          NewClassDate: selectedSlot.classDate,
         }),
       });
 
-      const data = await response.json();
+      // Backend sometimes returns plain text instead of JSON; keep the real message.
+      const text = await response.text();
+      let data;
+      try {
+        data = JSON.parse(text);
+      } catch {
+        data = { message: text };
+      }
       if (response.ok) {
         alert(data.message || "Request sent successfully!");
         setShowModal(false);
@@ -116,57 +174,110 @@ function StudentClasses({ onNavigate }) {
 
   return (
     <StudentLayout currentScreen="studentclasses" onNavigate={onNavigate}>
-      <h2 className="scl-title">Your Classes</h2>
+      <div className="tdc-header tdc-header-center">
+        <div>
+          <h2 className="tdc-title">Your Classes</h2>
+          <p className="tdc-subtitle">Your booked classes — re-schedule or pre-schedule any of them</p>
+        </div>
+        {!loading && (
+          <span className="tdc-count">
+            {classes.length} {classes.length === 1 ? "class" : "classes"}
+          </span>
+        )}
+      </div>
 
       {loading ? (
-        <p>Loading your schedule...</p>
+        <div className="tdc-empty">
+          <IoCalendarOutline />
+          <p>Loading your schedule...</p>
+        </div>
       ) : classes.length > 0 ? (
-        classes.map((cls) => (
-          <div className="scl-card" key={cls.request_id}>
-            <div className="scl-card-accent"></div>
-            <div className="scl-card-content">
-              <div className="scl-card-top">
-                <h3 className="scl-course-title">{cls.course_name}</h3>
-                {cls.status && (
-                  <span className={getStatusClass(cls.status)}>{cls.status}</span>
-                )}
-              </div>
+        <div className="tdc-table-wrap">
+          <table className="tdc-table tsf-table">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Time</th>
+                <th className="tdc-col-left">Tutor</th>
+                <th>Course</th>
+                <th>Class Type</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {classes.map((cls) => (
+                <tr key={cls.request_id}>
+                  <td className="tdc-nowrap">
+                    <div className="tdc-strong">{prettyDate(cls.class_date)}</div>
+                    <div className="tas2-muted">{weekday(cls.class_date)}</div>
+                  </td>
+                  <td className="tdc-nowrap">
+                    <span className="tdc-time"><IoTimeOutline /> {cls.time || "N/A"}</span>
+                  </td>
+                  <td className="tdc-col-left">
+                    <div className="tdc-student">
+                      <div className="tdc-avatar">{getInitials(cls.tutor_name)}</div>
+                      <span className="tdc-name">{cls.tutor_name}</span>
+                    </div>
+                  </td>
+                  <td className="tdc-strong">{cls.course_name}</td>
+                  <td><span className="tdc-type">{cls.request_type || "Normal"}</span></td>
+                  <td>
+                    {cls.status && <span className={getStatusClass(cls.status)}>{cls.status}</span>}
+                    {cls.leave_status && <div className="tas2-muted">Leave: {cls.leave_status}</div>}
+                  </td>
+                  <td className="tdc-nowrap">
+                    <div className="tdc-actions">
+                      <button className="tdc-btn tdc-btn-outline" onClick={() => openModal(cls, "reschedule")}>
+                        <IoRepeat /> Re-Schedule
+                      </button>
+                      <button className="tdc-btn tdc-btn-outline" onClick={() => openModal(cls, "preschedule")}>
+                        <IoPlaySkipBack /> Pre-Schedule
+                      </button>
+                      {(cls.status || "").toLowerCase() === "accepted" && !cls.study_group_id &&
+                        String(cls.class_date || "").slice(0, 10) >= new Date().toLocaleDateString("en-CA") && (
+                        <CancelClassButton requestId={cls.request_id} onSent={() => setCancelSent((n) => n + 1)} />
+                      )}
+                      {canAskLeave(cls) && (
+                        <button className="tdc-btn tdc-btn-outline" onClick={() => { setLeaveClass(cls); setReason(""); }}>
+                          Ask leave
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <div className="tdc-empty">
+          <IoCalendarOutline />
+          <p>No classes found.</p>
+        </div>
+      )}
 
-              <p className="scl-tutor-name">Tutor: {cls.tutor_name}</p>
+      <CancellationList role="student" refresh={cancelSent} />
 
-              <div className="scl-datetime">
-                <span className="scl-icon">📅</span>
-                <span className="scl-date-text">{formatDate(cls.class_date)}</span>
-              </div>
-
-              <div className="scl-datetime">
-                <span className="scl-icon">🕒</span>
-                <span className="scl-time-text">{cls.time}</span>
-              </div>
-
-              {cls.request_type && (
-                <p className="scl-type-text">Type: {cls.request_type}</p>
-              )}
-
-              <div className="scl-actions">
-                <button
-                  className="scl-action-btn"
-                  onClick={() => openModal(cls, "reschedule")}
-                >
-                  Re-Schedule
-                </button>
-                <button
-                  className="scl-action-btn"
-                  onClick={() => openModal(cls, "preschedule")}
-                >
-                  Pre-Schedule
-                </button>
-              </div>
+      {/* [TASK-16: Leave request] */}
+      {leaveClass && (
+        <div className="td-modal-overlay" onClick={() => !sendingLeave && setLeaveClass(null)}>
+          <div className="td-modal-box" onClick={(e) => e.stopPropagation()}>
+            <h3 className="td-modal-title">Ask leave</h3>
+            <p className="td-modal-subtitle">
+              {leaveClass.course_name} — {prettyDate(leaveClass.class_date)} at {leaveClass.time}
+            </p>
+            <label className="td-modal-label">Reason</label>
+            <input className="td-modal-input" maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} />
+            <div className="td-modal-actions">
+              <button className="td-cancel-btn" disabled={sendingLeave} onClick={() => setLeaveClass(null)}>Cancel</button>
+              <button className="td-save-btn" disabled={sendingLeave || !reason.trim()} onClick={sendLeave}>
+                {sendingLeave ? "Sending..." : "Send"}
+              </button>
             </div>
           </div>
-        ))
-      ) : (
-        <p className="no-data">No classes found.</p>
+        </div>
       )}
 
       {/* Re/Pre-Schedule Modal */}
@@ -189,7 +300,7 @@ function StudentClasses({ onNavigate }) {
                     className={`scl-slot-item ${selectedSlot === slot ? "scl-slot-selected" : ""}`}
                     onClick={() => setSelectedSlot(slot)}
                   >
-                    {slot.day} — {slot.time}
+                    {slot.day} — {String(slot.classDate || "").slice(0, 10)} — {slot.time}
                   </div>
                 ))}
               </div>
@@ -197,13 +308,6 @@ function StudentClasses({ onNavigate }) {
               <p className="scl-no-slots">No available slots found for this tutor.</p>
             )}
 
-            <label className="td-modal-label">Select New Date</label>
-            <input
-              type="date"
-              className="td-modal-input"
-              value={newDate}
-              onChange={(e) => setNewDate(e.target.value)}
-            />
 
             <div className="td-modal-actions">
               <button

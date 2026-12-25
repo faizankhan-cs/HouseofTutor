@@ -1,8 +1,11 @@
 import React, { useEffect, useState } from "react";
 import axios from "axios";
-import "../../App.css";
+import {
+  IoBookOutline, IoHourglassOutline, IoCheckmarkDoneCircleOutline, IoCheckmarkCircle,
+} from "react-icons/io5";
 import TeacherLayout from "../../components/TeacherLayout";
 import { API_TUTOR } from "../../assets/config";
+import { confirmDialog } from "../../components/notifier";
 
 function TeacherMarkCourseDone({ onNavigate }) {
   const [courses, setCourses] = useState([]);
@@ -33,7 +36,7 @@ function TeacherMarkCourseDone({ onNavigate }) {
   };
 
   const markCourseDone = async (studentId, courseId) => {
-    if (!window.confirm("Are you sure you want to mark this course as completed?")) return;
+    if (!await confirmDialog("Are you sure you want to mark this course as completed?")) return;
     const key = `${studentId}-${courseId}`;
     try {
       setProcessingKey(key);
@@ -51,47 +54,123 @@ function TeacherMarkCourseDone({ onNavigate }) {
     }
   };
 
+  const inProgressCount = courses.filter((c) => !c.is_completed).length;
+
+  const getInitials = (name) => {
+    if (!name) return "?";
+    return name.trim().split(/\s+/).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
+  };
+
+  const formatDate = (dateStr) => {
+    if (!dateStr) return "";
+    return new Date(dateStr).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+  };
+
   return (
     <TeacherLayout currentScreen="teachermarkcoursedone" onNavigate={onNavigate}>
-      <h2 className="scl-title">Mark Course Done</h2>
+      <div className="tdc-header">
+        <div>
+          <h2 className="tdc-title">Mark Course Done</h2>
+          <p className="tdc-subtitle">Mark a student's course as completed once you have finished teaching it</p>
+        </div>
+      </div>
 
       {loading ? (
-        <p className="loader">Loading courses...</p>
+        <div className="tdc-empty">
+          <IoBookOutline />
+          <p>Loading courses...</p>
+        </div>
       ) : courses.length > 0 ? (
-        courses.map((item) => {
-          const key = `${item.student_id}-${item.course_id}`;
-          const isCompleted = !!item.is_completed;
-          return (
-            <div className="scl-card" key={key}>
-              <div className="scl-card-accent"></div>
-              <div className="scl-card-content">
-                <div className="scl-card-top">
-                  <h3 className="scl-course-title">{item.course_name}</h3>
-                  <span className={isCompleted ? "scl-status scl-status-accepted" : "scl-status scl-status-pending"}>
-                    {isCompleted ? "Completed" : "In Progress"}
-                  </span>
-                </div>
-                <p className="scl-tutor-name">Student: {item.student_name}</p>
-                {item.grade && <p className="scl-type-text">Grade: {item.grade}</p>}
-                {item.completed_date && <p className="scl-type-text">Done: {item.completed_date}</p>}
-
-                {!isCompleted && (
-                  <div className="scl-actions">
-                    <button
-                      className="scl-action-btn"
-                      disabled={processingKey === key}
-                      onClick={() => markCourseDone(item.student_id, item.course_id)}
-                    >
-                      {processingKey === key ? "Marking..." : "Mark as Done"}
-                    </button>
-                  </div>
-                )}
+        <>
+          <div className="tso-stats pay-stats">
+            <div className="tso-stat tso-stat-primary">
+              <span className="tso-stat-icon"><IoHourglassOutline /></span>
+              <div>
+                <p className="tso-stat-label">In Progress</p>
+                <p className="tso-stat-value">{inProgressCount}</p>
               </div>
             </div>
-          );
-        })
+            <div className="tso-stat">
+              <span className="tso-stat-icon"><IoCheckmarkDoneCircleOutline /></span>
+              <div>
+                <p className="tso-stat-label">Completed</p>
+                <p className="tso-stat-value">{courses.length - inProgressCount}</p>
+              </div>
+            </div>
+            <div className="tso-stat">
+              <span className="tso-stat-icon"><IoBookOutline /></span>
+              <div>
+                <p className="tso-stat-label">Total Courses</p>
+                <p className="tso-stat-value">{courses.length}</p>
+              </div>
+            </div>
+          </div>
+
+          <div className="tdc-table-wrap">
+            <table className="tdc-table">
+              <thead>
+                <tr>
+                  <th className="tdc-col-left">Student</th>
+                  <th>Course</th>
+                  <th>Grade</th>
+                  <th>Status</th>
+                  <th>Completed On</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {courses.map((item) => {
+                  const key = `${item.student_id}-${item.course_id}`;
+                  const isCompleted = !!item.is_completed;
+                  return (
+                    <tr key={key}>
+                      <td className="tdc-col-left">
+                        <div className="tdc-student">
+                          <div className="tdc-avatar">{getInitials(item.student_name)}</div>
+                          <span className="tdc-name">{item.student_name}</span>
+                        </div>
+                      </td>
+                      <td className="tdc-strong">{item.course_name}</td>
+                      <td>
+                        {item.grade
+                          ? <span className={`tas2-grade tas2-grade-${item.grade.toLowerCase()}`}>Grade {item.grade}</span>
+                          : <span className="tas2-muted">—</span>}
+                      </td>
+                      <td>
+                        <span className={isCompleted ? "tas2-grade tas2-grade-a" : "tas2-grade tas2-grade-c"}>
+                          {isCompleted ? "Completed" : "In Progress"}
+                        </span>
+                      </td>
+                      <td className="tdc-nowrap">
+                        {item.completed_date ? formatDate(item.completed_date) : <span className="tas2-muted">—</span>}
+                      </td>
+                      <td className="tdc-nowrap">
+                        {isCompleted ? (
+                          <span className="tso-done-text"><IoCheckmarkCircle /> Done</span>
+                        ) : (
+                          <div className="tdc-actions">
+                            <button
+                              className="tdc-btn tdc-btn-primary"
+                              disabled={processingKey === key}
+                              onClick={() => markCourseDone(item.student_id, item.course_id)}
+                            >
+                              <IoCheckmarkCircle /> {processingKey === key ? "Marking..." : "Mark as Done"}
+                            </button>
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
       ) : (
-        <p className="no-data">No courses to mark as done.</p>
+        <div className="tdc-empty">
+          <IoBookOutline />
+          <p>No courses to mark as done.</p>
+        </div>
       )}
     </TeacherLayout>
   );
